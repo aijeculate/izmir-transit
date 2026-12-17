@@ -44,4 +44,8 @@
         <item quantity="one">Show %1$d more stop</item>
         <item quantity="other">Show %1$d more stops</item>
     </plurals>
+    <string name="home_search_hint">Search lines or stops</string>
+    <string name="home_search_lines">Lines</string>
+    <string name="home_search_stops">Stops</string>
+    <string name="home_search_no_results">No results</string>
 </resources>

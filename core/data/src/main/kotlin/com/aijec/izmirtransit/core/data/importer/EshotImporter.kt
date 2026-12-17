@@ -223,6 +223,7 @@ object EshotImporter {
         val stopsByLine = HashMap<String, MutableList<EshotStop>>()
         stops.forEach { stop -> stop.lineCodes.forEach { stopsByLine.getOrPut(it) { ArrayList() } += stop } }
 
+        val headings = travelHeadings(gtfs?.sequences?.values.orEmpty(), stopsByCode)
         val result = ArrayList<LineStopEntity>()
         for (line in lineCodes) {
             val gtfsDirections = gtfs?.sequences.orEmpty()
@@ -255,9 +256,10 @@ object EshotImporter {
                             ?: return@mapNotNull null
                         val there = other?.project(stop.location)?.takeIf { it.distanceFromLineMeters <= STOP_ON_SHAPE_METERS }
                         if (other != null && there != null && !belongsTo(stop.location, measured, here, other, there)) return@mapNotNull null
-                        stop to here.distanceAlongMeters
+                        stop to here
                     }
-                    .sortedBy { it.second }
+                    .sortedBy { it.second.distanceAlongMeters }
+                    .let { dropOppositeTwins(it, measured, headings) }
                     .forEachIndexed { i, (stop, _) ->
                         result += LineStopEntity(MODE, line, direction.datasetCode, i, stop.code, LineStopEntity.SOURCE_SHAPE)
                     }
@@ -288,6 +290,90 @@ object EshotImporter {
         val rightThere = sideOf(stop, other, there) < 0
         if (rightHere != rightThere) return rightHere
         return here.distanceFromLineMeters <= there.distanceFromLineMeters
+    }
+
+    /** Two stops of one name this close together are the two sides of the road. */
+    private const val TWIN_METERS = 70.0
+
+    /** A stop's travel heading within this many degrees of the route's counts as the same way. */
+    private const val SAME_WAY_DEGREES = 60.0
+
+    /**
+     * The direction buses travel past each stop, from the GTFS routes that call there (the
+     * bearing from the stop before to the stop after, averaged over routes). Stops whose
+     * routes disagree (squares, termini) get none.
+     */
+    internal fun travelHeadings(sequences: Collection<List<String>>, stopsByCode: Map<String, EshotStop>): Map<String, Double> {
+        val sums = HashMap<String, DoubleArray>() // x, y, count
+        for (ids in sequences) {
+            val known = ids.mapNotNull { stopsByCode[it] }
+            for (i in 1 until known.size - 1) {
+                val b = bearingDegrees(known[i - 1].location, known[i + 1].location) * PI / 180.0
+                val acc = sums.getOrPut(known[i].code) { DoubleArray(3) }
+                acc[0] += cos(b); acc[1] += kotlin.math.sin(b); acc[2] += 1.0
+            }
+        }
+        return sums.mapNotNull { (code, acc) ->
+            if (kotlin.math.hypot(acc[0], acc[1]) < 0.5 * acc[2]) null
+            else code to (Math.toDegrees(kotlin.math.atan2(acc[1], acc[0])) + 360.0) % 360.0
+        }.toMap()
+    }
+
+    /**
+     * The shape fallback finds stops by distance from the route, and on a two-way street that
+     * catches both sides: "Ahmetli" northbound and "Ahmetli" southbound, 30 m apart with
+     * neighbouring codes, both listed for one direction (146 such pairs). The road's centre
+     * line can't tell the sides apart (half the pairs came out on the same side), so each
+     * stop's travel heading from the GTFS routes decides which one this direction calls at;
+     * without one, the right-hand side does. Pairs near a terminus are left alone.
+     */
+    internal fun dropOppositeTwins(
+        ordered: List<Pair<EshotStop, PolylineProjection>>,
+        measured: MeasuredPolyline,
+        headings: Map<String, Double>,
+    ): List<Pair<EshotStop, PolylineProjection>> {
+        val out = ArrayList<Pair<EshotStop, PolylineProjection>>(ordered.size)
+        for (next in ordered) {
+            val previous = out.lastOrNull()
+            if (previous == null || !areTwins(previous, next, measured)) { out += next; continue }
+            val keepPrevious = score(previous, measured, headings)
+            val keepNext = score(next, measured, headings)
+            when {
+                keepPrevious > keepNext -> Unit
+                keepNext > keepPrevious -> out[out.size - 1] = next
+                else -> out += next // can't tell: keep both, as before
+            }
+        }
+        return out
+    }
+
+    private fun areTwins(
+        a: Pair<EshotStop, PolylineProjection>,
+        b: Pair<EshotStop, PolylineProjection>,
+        measured: MeasuredPolyline,
+    ): Boolean {
+        if (TurkishText.fold(a.first.name) != TurkishText.fold(b.first.name)) return false
+        if (distanceMeters(a.first.location, b.first.location) > TWIN_METERS) return false
+        val ends = listOf(a.second.distanceAlongMeters, b.second.distanceAlongMeters)
+        return ends.all { it >= TERMINUS_METERS && it <= measured.lengthMeters - TERMINUS_METERS }
+    }
+
+    /** 3: buses here travel this direction's way; 0: they travel the other way; without a heading, 2 on the right-hand side and 1 on the left. */
+    private fun score(entry: Pair<EshotStop, PolylineProjection>, measured: MeasuredPolyline, headings: Map<String, Double>): Int {
+        val (stop, at) = entry
+        val heading = headings[stop.code]
+        if (heading != null) {
+            val route = bearingDegrees(measured.pointAt(at.distanceAlongMeters - 10.0), measured.pointAt(at.distanceAlongMeters + 10.0))
+            val diff = kotlin.math.abs(((heading - route + 540.0) % 360.0) - 180.0)
+            return if (diff <= SAME_WAY_DEGREES) 3 else 0
+        }
+        return if (sideOf(stop.location, measured, at) < 0) 2 else 1
+    }
+
+    private fun bearingDegrees(from: LatLng, to: LatLng): Double {
+        val dx = (to.longitude - from.longitude) * cos(from.latitude * PI / 180.0)
+        val dy = to.latitude - from.latitude
+        return (Math.toDegrees(kotlin.math.atan2(dx, dy)) + 360.0) % 360.0
     }
 
     /** Positive when [point] is left of the line's travel direction at [at], negative when right. */

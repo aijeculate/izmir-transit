@@ -19,6 +19,9 @@ import com.aijec.izmirtransit.core.model.LiveStatus
 import com.aijec.izmirtransit.core.model.Stop
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -70,6 +73,16 @@ sealed interface FavouriteEntry {
     }
 }
 
+/** Home's line and stop search: what was typed, and what matched it. */
+data class HomeSearch(
+    val query: String = "",
+    val lines: List<Line> = emptyList(),
+    val stops: List<FavouriteStop> = emptyList(),
+) {
+    val active: Boolean get() = query.isNotBlank()
+    val hasResults: Boolean get() = lines.isNotEmpty() || stops.isNotEmpty()
+}
+
 data class FavouritesState(
     val loaded: Boolean = false,
     val entries: List<FavouriteEntry> = emptyList(),
@@ -78,7 +91,7 @@ data class FavouritesState(
     val lines: List<Line> get() = entries.filterIsInstance<FavouriteEntry.LineEntry>().map { it.line }
 }
 
-@OptIn(ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 @HiltViewModel
 class HomeViewModel @Inject constructor(
     private val favouritesRepository: FavouritesRepository,
@@ -94,6 +107,28 @@ class HomeViewModel @Inject constructor(
     /** Home and work, for one-tap trips from the Where-to card. */
     val saved: StateFlow<SavedPlaces> = savedPlaces.places
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SavedPlaces())
+
+    private val query = MutableStateFlow("")
+    private val _search = MutableStateFlow(HomeSearch())
+
+    /** Lines and stops matching what's typed in Home's search, the same matching as the map's. */
+    val search: StateFlow<HomeSearch> = _search.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            query.debounce(120).collectLatest { text ->
+                if (text.isBlank()) return@collectLatest
+                val lineResults = lines.search(text, limit = 15)
+                val stopResults = stops.search(text, limit = 15).map { FavouriteStop(it, stops.linesAtStop(it.code)) }
+                _search.value = HomeSearch(text, lineResults, stopResults)
+            }
+        }
+    }
+
+    fun onQueryChange(text: String) {
+        query.value = text
+        _search.value = if (text.isBlank()) HomeSearch() else _search.value.copy(query = text)
+    }
 
     /** Asks the Map tab to centre on a stop; the caller then switches to it. */
     fun showOnMap(stopCode: String) = mapSelection.showStop(stopCode)

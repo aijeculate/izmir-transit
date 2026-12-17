@@ -2,7 +2,9 @@ package com.aijec.izmirtransit.core.data.importer
 
 import com.aijec.izmirtransit.core.model.geo.LatLng
 import com.aijec.izmirtransit.core.model.geo.MeasuredPolyline
+import com.aijec.izmirtransit.core.data.source.eshot.EshotStop
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -29,6 +31,41 @@ class StopSideTest {
         assertFalse(belongs(eastStop, inbound, outbound))
         assertTrue(belongs(westStop, inbound, outbound))
         assertFalse(belongs(westStop, outbound, inbound))
+    }
+
+    /** Same name, neighbouring codes, 10 m apart along the street, both within a metre of its centre line. */
+    private val twinNorthbound = EshotStop("13846", "Ahmetli", LatLng(38.40500, 27.14000), listOf("179"))
+    private val twinSouthbound = EshotStop("13847", "Ahmetli", LatLng(38.40509, 27.14000), listOf("179"))
+
+    private fun along(stops: List<EshotStop>, line: MeasuredPolyline) =
+        stops.map { it to line.project(it.location)!! }.sortedBy { it.second.distanceAlongMeters }
+
+    @Test
+    fun `of two same-name stops across the road, each direction keeps the one its buses pass`() {
+        // GTFS routes elsewhere show buses passing 13846 northbound and 13847 southbound.
+        val stops = listOf(twinNorthbound, twinSouthbound).associateBy { it.code }
+        val headings = EshotImporter.travelHeadings(
+            listOf(
+                listOf("s1", "13846", "n1"),
+                listOf("n2", "13847", "s2"),
+            ),
+            stops + mapOf(
+                "s1" to EshotStop("s1", "South", LatLng(38.4040, 27.1400), emptyList()),
+                "n1" to EshotStop("n1", "North", LatLng(38.4060, 27.1400), emptyList()),
+                "n2" to EshotStop("n2", "North", LatLng(38.4061, 27.1400), emptyList()),
+                "s2" to EshotStop("s2", "South", LatLng(38.4041, 27.1400), emptyList()),
+            ),
+        )
+        val both = listOf(twinNorthbound, twinSouthbound)
+        assertEquals(listOf("13846"), EshotImporter.dropOppositeTwins(along(both, outbound), outbound, headings).map { it.first.code })
+        assertEquals(listOf("13847"), EshotImporter.dropOppositeTwins(along(both, inbound), inbound, headings).map { it.first.code })
+    }
+
+    @Test
+    fun `stops with different names are never merged`() {
+        val other = twinSouthbound.copy(code = "41425", name = "Hoca")
+        val kept = EshotImporter.dropOppositeTwins(along(listOf(twinNorthbound, other), outbound), outbound, emptyMap())
+        assertEquals(2, kept.size)
     }
 
     @Test

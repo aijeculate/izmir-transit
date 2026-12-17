@@ -242,6 +242,11 @@ Everything under "Live API" was tested against the real servers on 19 Oct 2026 a
 - After publishing the GitHub release, `release.yml` sends the `.aab` to Play's closed test (track `alpha`, "Closed testing - Alpha") with `r0adkll/upload-google-play`, using the repository secret `PLAY_SERVICE_ACCOUNT_JSON` (a Google Cloud service account invited in Play Console with View app information + Release to testing tracks + Release to production). Skipped when the secret is missing. Google still reviews each release.
 - Tester release notes come from `distribution/whatsnew/whatsnew-tr-TR` and `whatsnew-en-US` (max 500 characters each). **Rewrite both with every app change**, in plain words for riders. Changing only `distribution/**` doesn't release.
 
+**Added 17 Dec 2026 (live on Google Play since mid-December; production releases are promoted from the closed test by hand):**
+
+- **Search on Home** (user request): a `PillSearchField` under the greeting searches lines and stops like the map's (`HomeViewModel.search`, 120 ms debounce, 15 + 15 results). While something is typed, the results replace Home's cards; opening one clears the search.
+- **Same-name stops across the road** (user report): the shape fallback took every stop within 25 m of a direction's shape, so on two-way streets both sides of a stop ("Ahmetli" 13846/13847, 30 m apart) landed in one direction: 146 pairs on lines such as 27, 179, 259. The side-of-road test couldn't split them (the shape is the road's centre line; half the pairs came out on the same side). `EshotImporter.dropOppositeTwins` now keeps one of two consecutive same-name stops within 70 m: the one whose GTFS travel heading (`travelHeadings`, bearing from the stop before to the stop after on every GTFS route calling there, 11.2k of 12k stops) matches the direction within 60°, else the right-hand one; ties and pairs within 100 m of a terminus keep both. On the 13 Nov DB this decides 119 of 146 pairs by heading. GTFS-ordered directions are untouched: there ESHOT itself lists both, e.g. line 465's "Ali Rıza Efendi İlkokulu" and "Hoca", 37 m apart.
+
 | Module | What it holds |
 | --- | --- |
 | `:core:model` | Plain JVM. Domain types (`Line`, `Stop`, `LiveBus`, `LiveSnapshot`, …) and geo helpers: `MeasuredPolyline`, `PolylineCodec`, Douglas–Peucker simplification. |

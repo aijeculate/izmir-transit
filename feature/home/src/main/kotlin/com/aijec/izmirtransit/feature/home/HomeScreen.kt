@@ -89,6 +89,8 @@ import com.aijec.izmirtransit.core.ui.Hairline
 import com.aijec.izmirtransit.core.ui.LineBadge
 import com.aijec.izmirtransit.core.ui.Panel
 import com.aijec.izmirtransit.core.ui.PillButton
+import com.aijec.izmirtransit.core.ui.PillSearchField
+import androidx.compose.ui.platform.LocalFocusManager
 import com.aijec.izmirtransit.core.ui.SectionLabel
 import com.aijec.izmirtransit.core.ui.entrance
 import com.aijec.izmirtransit.core.ui.rememberEntrance
@@ -115,6 +117,7 @@ fun HomeRoute(
     val arrivals by viewModel.arrivals.collectAsStateWithLifecycle()
     val boards by viewModel.boards.collectAsStateWithLifecycle()
     val nearby by viewModel.nearby.collectAsStateWithLifecycle()
+    val search by viewModel.search.collectAsStateWithLifecycle()
 
     // Refresh the location each time the screen comes back into view.
     LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.refreshNearby() }
@@ -133,6 +136,8 @@ fun HomeRoute(
         saved = saved,
         onPlanTo = onPlanTo,
         editActions = FavouriteEditActions(viewModel::moveFavourite, viewModel::removeFavourite),
+        search = search,
+        onQueryChange = viewModel::onQueryChange,
     )
 }
 
@@ -157,7 +162,13 @@ fun HomeScreen(
     editActions: FavouriteEditActions = FavouriteEditActions(),
     saved: SavedPlaces = SavedPlaces(),
     onPlanTo: (name: String, location: LatLng) -> Unit = { _, _ -> },
+    search: HomeSearch = HomeSearch(),
+    onQueryChange: (String) -> Unit = {},
 ) {
+    val focus = LocalFocusManager.current
+    // Opening a result clears the search, so Back returns to the usual Home.
+    val openStop: (String) -> Unit = { code -> focus.clearFocus(); onQueryChange(""); onOpenStop(code) }
+    val openLine: (String) -> Unit = { code -> focus.clearFocus(); onQueryChange(""); onOpenLine(code) }
     val hasFavourites = favourites.entries.isNotEmpty()
     var editMode by rememberSaveable { mutableStateOf(false) }
     val editing = editMode && hasFavourites
@@ -183,6 +194,18 @@ fun HomeScreen(
                 Box(Modifier.weight(1f)) { Greeting() }
                 CircleIconButton(Icons.Filled.Settings, stringResource(R.string.home_settings), onOpenSettings, tint = Calm.colors.textSecondary)
             }
+        }
+        item("search") {
+            PillSearchField(
+                value = search.query,
+                onValueChange = onQueryChange,
+                placeholder = stringResource(R.string.home_search_hint),
+                modifier = Modifier.entrance(entrance, 1),
+            )
+        }
+        if (search.active) {
+            searchResults(search, openLine, openStop)
+            return@LazyColumn
         }
         item("where-to") { Box(Modifier.entrance(entrance, 1)) { WhereTo(onPlanTrip, saved, onPlanTo) } }
 
@@ -266,6 +289,61 @@ fun HomeScreen(
             }
         }
         nearbySection(nearby, onRefreshNearby, onOpenStop)
+    }
+}
+
+/** Lines and stops matching Home's search, in place of the usual cards while something is typed. */
+private fun LazyListScope.searchResults(search: HomeSearch, onOpenLine: (String) -> Unit, onOpenStop: (String) -> Unit) {
+    if (!search.hasResults) {
+        item("search-none") {
+            Panel(Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.home_search_no_results), style = MaterialTheme.typography.bodyMedium, color = Calm.colors.textSecondary)
+            }
+        }
+        return
+    }
+    if (search.lines.isNotEmpty()) {
+        item("search-lines-label") { SectionLabel(stringResource(R.string.home_search_lines)) }
+        item("search-lines") {
+            Panel(Modifier.fillMaxWidth(), padding = PaddingValues(vertical = 6.dp)) {
+                search.lines.forEach { line ->
+                    CalmRow(onClick = { onOpenLine(line.code) }, padding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)) {
+                        LineBadge(line, strong = true)
+                        Spacer(Modifier.width(12.dp))
+                        Text(line.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge, color = Calm.colors.text)
+                    }
+                }
+            }
+        }
+    }
+    if (search.stops.isNotEmpty()) {
+        item("search-stops-label") { SectionLabel(stringResource(R.string.home_search_stops)) }
+        item("search-stops") {
+            Panel(Modifier.fillMaxWidth(), padding = PaddingValues(vertical = 6.dp)) {
+                search.stops.forEach { (stop, lines) ->
+                    CalmRow(onClick = { onOpenStop(stop.code) }, padding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)) {
+                        ModeIcon(stop.mode, size = 30.dp)
+                        Spacer(Modifier.width(12.dp))
+                        Column {
+                            Text(stop.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge, color = Calm.colors.text)
+                            Text(
+                                when {
+                                    stop.mode != TransitMode.BUS ->
+                                        stopKindLabel(stop) + lines.map { it.displayCode }.distinct().filter { stop.mode != TransitMode.FERRY }
+                                            .joinToString(", ").let { if (it.isEmpty()) "" else " · $it" }
+                                    lines.isEmpty() -> stringResource(R.string.home_stop_code, stop.code)
+                                    else -> stringResource(R.string.home_stop_code_lines, stop.code, lines.joinToString(", ") { it.displayCode })
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Calm.colors.textSecondary,
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

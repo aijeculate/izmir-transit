@@ -1,1 +1,1 @@
-Ring lines (e.g. 465) are easier to read: the way out solid, the way back dashed, and stops coloured by direction. Settings can show them one direction at a time instead, with estimated times for the way back. The map layers panel now opens beside its button with an animation, and on and off layers are easier to tell apart.
+Search is now on the Home screen: find a line or stop and open it without switching to the map. On some lines, same-name stops on both sides of the road showed twice in one direction; each direction now shows only the stop on its own side.
