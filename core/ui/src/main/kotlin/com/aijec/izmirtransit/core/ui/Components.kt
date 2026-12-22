@@ -1,6 +1,7 @@
 package com.aijec.izmirtransit.core.ui
 
 import com.aijec.izmirtransit.core.model.UiStyle
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -40,8 +41,15 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
@@ -55,6 +63,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.foundation.layout.offset
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.LaunchedEffect
@@ -184,12 +194,13 @@ fun CircleIconButton(
     /** No background: for icon buttons that sit inside a panel. */
     plain: Boolean = false,
 ) {
-    val colors = Calm.colors
+    val press = rememberPressMotion()
     Box(
         modifier
             .size(48.dp)
+            .then(press.modifier)
             .then(if (plain) Modifier.clip(CircleShape) else Modifier.calmSurface(CircleShape, overMap = glass))
-            .clickable(role = Role.Button, onClick = onClick),
+            .clickable(press.source, LocalIndication.current, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = contentDescription, tint = tint, modifier = Modifier.size(22.dp))
@@ -198,12 +209,28 @@ fun CircleIconButton(
 
 @Composable
 fun FavouriteButton(isFavourite: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier, glass: Boolean = false, plain: Boolean = false) {
+    val haptics = LocalHaptics.current
+    // The heart jumps when it fills, not when the screen opens on a favourite.
+    val reduced = rememberReducedMotion()
+    val pop = remember { Animatable(1f) }
+    var previous by remember { mutableStateOf(isFavourite) }
+    LaunchedEffect(isFavourite) {
+        val added = isFavourite && !previous
+        previous = isFavourite
+        if (added && !reduced) {
+            pop.snapTo(0.7f)
+            pop.animateTo(1f, spring(dampingRatio = 0.4f, stiffness = 700f))
+        }
+    }
     CircleIconButton(
         icon = if (isFavourite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
         contentDescription = stringResource(if (isFavourite) R.string.ui_favourite_remove else R.string.ui_favourite_add),
-        onClick = onToggle,
+        onClick = {
+            haptics.toggle(!isFavourite)
+            onToggle()
+        },
         tint = if (isFavourite) Calm.colors.heart else Calm.colors.textSecondary,
-        modifier = modifier,
+        modifier = modifier.graphicsLayer { scaleX = pop.value; scaleY = pop.value },
         glass = glass,
         plain = plain,
     )
@@ -255,8 +282,12 @@ fun PillSearchField(
     placeholder: String,
     modifier: Modifier = Modifier,
     glass: Boolean = false,
+    /** Opens with the keyboard up, for a field the user just asked for. */
+    autoFocus: Boolean = false,
 ) {
     val colors = Calm.colors
+    val focus = remember { FocusRequester() }
+    if (autoFocus) LaunchedEffect(Unit) { focus.requestFocus() }
     Row(
         modifier
             .fillMaxWidth()
@@ -278,7 +309,7 @@ fun PillSearchField(
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.text),
                 cursorBrush = SolidColor(colors.accent),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().focusRequester(focus),
             )
         }
         if (value.isNotEmpty()) {
@@ -294,7 +325,10 @@ fun PillSearchField(
     }
 }
 
-/** iOS-style segmented control: a soft track with the selected option on a white pill. */
+/**
+ * iOS-style segmented control: a soft track with the selected option on a lighter pill, which
+ * slides to the option tapped.
+ */
 @Composable
 fun <T> SegmentedControl(
     options: List<T>,
@@ -304,29 +338,52 @@ fun <T> SegmentedControl(
     modifier: Modifier = Modifier,
 ) {
     val colors = Calm.colors
+    val haptics = LocalHaptics.current
+    val fill = Calm.selectedFill()
+    val reduced = rememberReducedMotion()
+    val gap = 3.dp
+    val position by animateFloatAsState(
+        options.indexOf(selected).coerceAtLeast(0).toFloat(),
+        if (reduced) snap() else spring(dampingRatio = 0.8f, stiffness = 900f),
+        label = "segment",
+    )
     Row(
         modifier
             .fillMaxWidth()
             .then(if (Calm.style == UiStyle.LIQUID_GLASS) Modifier.calmSurface(Calm.PillShape) else Modifier.clip(Calm.PillShape).background(colors.hairline))
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
+            .padding(gap)
+            .drawBehind {
+                if (selected !in options) return@drawBehind
+                val space = gap.toPx()
+                val width = (size.width - space * (options.size - 1)) / options.size
+                drawRoundRect(
+                    fill,
+                    topLeft = Offset(position * (width + space), 0f),
+                    size = Size(width, size.height),
+                    cornerRadius = CornerRadius(size.height / 2),
+                )
+            },
+        horizontalArrangement = Arrangement.spacedBy(gap),
     ) {
         options.forEach { option ->
             val isSelected = option == selected
+            val textColor by animateColorAsState(if (isSelected) colors.text else colors.textSecondary, tween(MotionTokens.QUICK), label = "segmentText")
             Box(
                 Modifier
                     .weight(1f)
                     .heightIn(min = 40.dp)
                     .clip(Calm.PillShape)
-                    .background(if (isSelected) Calm.selectedFill() else Color.Transparent)
-                    .clickable(role = Role.Tab) { onSelect(option) }
+                    .clickable(role = Role.Tab) {
+                        if (!isSelected) haptics.tick()
+                        onSelect(option)
+                    }
                     .padding(horizontal = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     label(option),
                     style = MaterialTheme.typography.labelLarge,
-                    color = if (isSelected) colors.text else colors.textSecondary,
+                    color = textColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -469,12 +526,14 @@ fun TextStyle.tabular(): TextStyle = copy(fontFeatureSettings = TabularNumbers)
 @Composable
 fun PillButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, secondary: Boolean = false) {
     val colors = Calm.colors
+    val press = rememberPressMotion()
     Box(
         modifier
             .heightIn(min = 44.dp)
+            .then(press.modifier)
             .clip(Calm.PillShape)
             .background(if (secondary) colors.accentSoft else colors.accent)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(press.source, LocalIndication.current, role = Role.Button, onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -517,6 +576,7 @@ fun FloatingTabBar(tabs: List<FloatingTab>, modifier: Modifier = Modifier) {
     val glass = Calm.style == UiStyle.LIQUID_GLASS
     val pillColor = if (glass) Calm.selectedFill() else colors.accentSoft
     val reduced = rememberReducedMotion()
+    val haptics = LocalHaptics.current
     // Each tab's left and right edge inside the bar, in px, once laid out.
     val bounds = remember { mutableStateMapOf<Int, Pair<Float, Float>>() }
     val selected = tabs.indexOfFirst { it.selected }
@@ -533,8 +593,8 @@ fun FloatingTabBar(tabs: List<FloatingTab>, modifier: Modifier = Modifier) {
             return@LaunchedEffect
         }
         val movingRight = l > left.value
-        val fast = spring<Float>(dampingRatio = 0.7f, stiffness = 700f)
-        val slow = spring<Float>(dampingRatio = 0.75f, stiffness = 260f)
+        val fast = spring<Float>(dampingRatio = 0.75f, stiffness = 1_500f)
+        val slow = spring<Float>(dampingRatio = 0.8f, stiffness = 650f)
         launch { left.animateTo(l, if (movingRight) slow else fast) }
         launch { right.animateTo(r, if (movingRight) fast else slow) }
     }
@@ -556,13 +616,16 @@ fun FloatingTabBar(tabs: List<FloatingTab>, modifier: Modifier = Modifier) {
         }
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             tabs.forEachIndexed { index, tab ->
-                val tint by animateColorAsState(if (tab.selected) colors.onAccentSoft else colors.textSecondary, tween(300), label = "tab")
+                val tint by animateColorAsState(if (tab.selected) colors.onAccentSoft else colors.textSecondary, tween(MotionTokens.QUICK), label = "tab")
                 Row(
                     Modifier
                         .onGloballyPositioned { bounds[index] = it.positionInParent().x to it.positionInParent().x + it.size.width }
                         .heightIn(min = 48.dp)
                         .clip(Calm.PillShape)
-                        .clickable(role = Role.Tab, onClick = tab.onClick)
+                        .clickable(role = Role.Tab) {
+                            if (!tab.selected) haptics.tick()
+                            tab.onClick()
+                        }
                         .padding(horizontal = 20.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

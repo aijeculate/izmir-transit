@@ -23,7 +23,9 @@ data class AppSettings(
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val accent: AccentTheme = AccentTheme.OCEAN,
     /** Put the map's search field at the bottom, within thumb reach. */
-    val searchAtBottom: Boolean = false,
+    val searchAtBottom: Boolean = true,
+    /** Light vibration for favourites, switches, tabs and alerts. */
+    val haptics: Boolean = true,
     val style: UiStyle = UiStyle.CALM,
     /** Draw both directions of a line at once (blue and orange) instead of one with a switch. */
     val showBothDirections: Boolean = false,
@@ -52,7 +54,8 @@ class SettingsRepository @Inject constructor(private val store: DataStore<Prefer
             AppSettings(
                 themeMode = prefs[THEME]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.SYSTEM,
                 accent = prefs[ACCENT]?.let { runCatching { AccentTheme.valueOf(it) }.getOrNull() } ?: AccentTheme.OCEAN,
-                searchAtBottom = prefs[SEARCH_AT_BOTTOM] ?: false,
+                searchAtBottom = prefs[SEARCH_AT_BOTTOM] ?: true,
+                haptics = prefs[HAPTICS] ?: true,
                 style = prefs[STYLE]?.let { runCatching { UiStyle.valueOf(it) }.getOrNull() } ?: UiStyle.CALM,
                 showBothDirections = prefs[BOTH_DIRECTIONS] ?: false,
                 ringAsRoundTrip = prefs[RING_ROUND_TRIP] ?: true,
@@ -73,6 +76,8 @@ class SettingsRepository @Inject constructor(private val store: DataStore<Prefer
     suspend fun setAccent(accent: AccentTheme) = store.edit { it[ACCENT] = accent.name }
 
     suspend fun setSearchAtBottom(bottom: Boolean) = store.edit { it[SEARCH_AT_BOTTOM] = bottom }
+
+    suspend fun setHaptics(enabled: Boolean) = store.edit { it[HAPTICS] = enabled }
 
     suspend fun setStyle(style: UiStyle) = store.edit { it[STYLE] = style.name }
 
@@ -97,6 +102,7 @@ class SettingsRepository @Inject constructor(private val store: DataStore<Prefer
         val THEME = stringPreferencesKey("theme_mode")
         val ACCENT = stringPreferencesKey("accent_theme")
         val SEARCH_AT_BOTTOM = booleanPreferencesKey("search_at_bottom")
+        val HAPTICS = booleanPreferencesKey("haptics")
         val HIDDEN_LAYERS = stringSetPreferencesKey("hidden_map_layers")
         val STYLE = stringPreferencesKey("ui_style")
         val BOTH_DIRECTIONS = booleanPreferencesKey("both_directions")

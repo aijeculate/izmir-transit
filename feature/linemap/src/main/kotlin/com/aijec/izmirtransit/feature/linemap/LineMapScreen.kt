@@ -51,11 +51,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -115,6 +117,8 @@ import com.aijec.izmirtransit.core.ui.FavouriteButton
 import com.aijec.izmirtransit.core.ui.FloatingBarClearance
 import com.aijec.izmirtransit.core.ui.Hairline
 import com.aijec.izmirtransit.core.ui.LineBadge
+import com.aijec.izmirtransit.core.ui.LocalHaptics
+import com.aijec.izmirtransit.core.ui.MotionTokens
 import com.aijec.izmirtransit.core.ui.Panel
 import com.aijec.izmirtransit.core.ui.PillSearchField
 import com.aijec.izmirtransit.core.ui.TextAction
@@ -232,7 +236,16 @@ fun LineMapScreen(
     onSwitchDirection: () -> Unit = {},
     onFullscreenChange: (Boolean) -> Unit = {},
 ) {
+    val haptics = LocalHaptics.current
     var showLayers by rememberSaveable { mutableStateOf(false) }
+    // With a line open its card needs the room, so search folds into a round button until asked for.
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    val closeSearch = {
+        searchOpen = false
+        onQueryChange("")
+    }
+    val searchFolded = state.lineCode != null && !searchOpen && state.query.isBlank()
+    BackHandler(enabled = searchOpen) { closeSearch() }
     // Fullscreen: only the map, for looking around on small screens; Back leaves it.
     var fullscreen by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(fullscreen) { onFullscreenChange(fullscreen) }
@@ -252,11 +265,12 @@ fun LineMapScreen(
             routeMode = state.line?.mode ?: TransitMode.BUS,
             buses = shownBuses,
             ringStart = ringView,
-            // Keeps the route clear of the search pill above and the panels below.
+            // Keeps the route clear of the search pill above and the buttons below; the same with
+            // and without a line, so the map never shifts under the user.
             contentPadding = when {
                 fullscreen -> MapPadding()
-                searchAtBottom -> MapPadding(start = 24.dp, top = 60.dp, end = 24.dp, bottom = 400.dp)
-                else -> MapPadding(start = 24.dp, top = 120.dp, end = 24.dp, bottom = 330.dp)
+                searchAtBottom -> MapPadding(start = 24.dp, top = 60.dp, end = 24.dp, bottom = 230.dp)
+                else -> MapPadding(start = 24.dp, top = 120.dp, end = 24.dp, bottom = 230.dp)
             },
             overview = if (state.lineCode == null) overview else emptyList(),
             // With a line chosen, only its own stops: others would bury it.
@@ -266,20 +280,22 @@ fun LineMapScreen(
             myLocationEnabled = state.locationEnabled,
             cameraRequest = state.cameraRequest,
             fitKey = state.lineCode,
+            // The line card stands taller than that padding.
+            fitExtraBottom = 110.dp,
             // The Map tab is rebuilt on every return from Home; pinned line screens keep
             // their camera in their own back-stack entry.
             memoryKey = if (state.pinned) null else "map-tab",
-            onStopClick = onMapStopClick,
+            onStopClick = { haptics.tick(); onMapStopClick(it) },
             onMapClick = { showLayers = false; onMapClick() },
-            onMapLongClick = onMapLongClick,
+            onMapLongClick = { haptics.longPress(); onMapLongClick(it) },
             onViewportChanged = onViewportChanged,
             modifier = Modifier.fillMaxSize(),
         )
         if (fullscreen) {
             Column(
                 Modifier
-                    .align(Alignment.TopEnd)
-                    .windowInsetsPadding(WindowInsets.statusBars)
+                    .align(Alignment.BottomEnd)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -293,13 +309,14 @@ fun LineMapScreen(
             }
             return@Box
         }
-        if (!searchAtBottom) {
+        if (!searchAtBottom && !searchFolded) {
             Search(
                 state = state,
                 onQueryChange = onQueryChange,
-                onSelectLine = onSelectLine,
-                onOpenStop = onOpenStop,
+                onSelectLine = { searchOpen = false; onSelectLine(it) },
+                onOpenStop = { searchOpen = false; onOpenStop(it) },
                 onPlanTrip = { onPlanTrip(null) },
+                onClose = closeSearch.takeIf { searchOpen },
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .windowInsetsPadding(WindowInsets.statusBars)
@@ -314,39 +331,45 @@ fun LineMapScreen(
             horizontalAlignment = Alignment.End,
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            val searching = state.query.isNotBlank()
+            val searching = searchOpen || state.query.isNotBlank()
             if (!searching) {
-                // The layers panel opens to the left of its button, growing out of it, so the
-                // map buttons stay where they are.
-                Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    val reducedMotion = rememberReducedMotion()
-                    val origin = TransformOrigin(1f, 1f)
-                    AnimatedVisibility(
-                        visible = showLayers,
-                        enter = if (reducedMotion) EnterTransition.None
-                        else fadeIn(tween(160)) + scaleIn(bouncySpring(), initialScale = 0.6f, transformOrigin = origin),
-                        exit = if (reducedMotion) ExitTransition.None
-                        else fadeOut(tween(120)) + scaleOut(tween(140), targetScale = 0.6f, transformOrigin = origin),
-                    ) {
-                        LayersPanel(layers, onSetLayer, onClose = { showLayers = false })
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        CircleIconButton(
-                            Icons.Filled.Fullscreen,
-                            contentDescription = stringResource(R.string.linemap_fullscreen),
-                            onClick = { showLayers = false; fullscreen = true },
-                            glass = true,
-                        )
-                        CircleIconButton(
-                            Icons.Filled.Layers,
-                            contentDescription = stringResource(R.string.linemap_layers),
-                            onClick = { showLayers = !showLayers },
-                            tint = if (showLayers) Calm.colors.accent else Calm.colors.text,
-                            glass = true,
-                        )
-                    }
+                // One row of map buttons just above the card, all within reach of the thumb. The
+                // layers panel opens over them, growing out of its button.
+                val reducedMotion = rememberReducedMotion()
+                val origin = TransformOrigin(1f, 1f)
+                AnimatedVisibility(
+                    visible = showLayers,
+                    enter = if (reducedMotion) EnterTransition.None
+                    else fadeIn(tween(MotionTokens.QUICK)) + scaleIn(bouncySpring(), initialScale = 0.6f, transformOrigin = origin),
+                    exit = if (reducedMotion) ExitTransition.None
+                    else fadeOut(tween(90)) + scaleOut(tween(110), targetScale = 0.6f, transformOrigin = origin),
+                ) {
+                    LayersPanel(layers, onSetLayer, onClose = { showLayers = false })
                 }
-                LocateButton(state.locating, onLocate)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (searchFolded) {
+                        CircleIconButton(
+                            Icons.Filled.Search,
+                            contentDescription = stringResource(R.string.linemap_search_hint),
+                            onClick = { showLayers = false; searchOpen = true },
+                            glass = true,
+                        )
+                    }
+                    CircleIconButton(
+                        Icons.Filled.Fullscreen,
+                        contentDescription = stringResource(R.string.linemap_fullscreen),
+                        onClick = { showLayers = false; fullscreen = true },
+                        glass = true,
+                    )
+                    CircleIconButton(
+                        Icons.Filled.Layers,
+                        contentDescription = stringResource(R.string.linemap_layers),
+                        onClick = { showLayers = !showLayers },
+                        tint = if (showLayers) Calm.colors.accent else Calm.colors.text,
+                        glass = true,
+                    )
+                    LocateButton(state.locating, onLocate)
+                }
                 val preview = state.preview
                 val pin = state.pin
                 when {
@@ -359,17 +382,28 @@ fun LineMapScreen(
                         onClose = onClosePreview,
                     )
                     pin != null -> PinPanel(onPlan = { onPlanTrip(PlanDestination(null, pin)) }, onClose = onMapClick)
-                    state.lineCode == null -> OverviewPanel(overview)
+                    // Nothing chosen: the map itself, without a card over it.
+                    state.lineCode == null -> Unit
                     else -> LinePanel(
-                        state, shownLive, isFavourite, onToggleFavourite, onOpenTimetable, onClose, allDirections, onSwitchDirection,
+                        state, shownLive, isFavourite, onToggleFavourite, onOpenTimetable, onClose, allDirections,
+                        onSwitchDirection = { haptics.confirm(); onSwitchDirection() },
                         ringView = ringView,
                         otherDirectionBuses = live.data.orEmpty().size - shownBuses.size,
                     )
                 }
             }
-            if (searchAtBottom) {
+            if (searchAtBottom && !searchFolded) {
                 // Thumb-reach layout: results open above the search field.
-                Search(state, onQueryChange, onSelectLine, onOpenStop, onPlanTrip = { onPlanTrip(null) }, resultsAbove = true, modifier = Modifier.imePadding())
+                Search(
+                    state = state,
+                    onQueryChange = onQueryChange,
+                    onSelectLine = { searchOpen = false; onSelectLine(it) },
+                    onOpenStop = { searchOpen = false; onOpenStop(it) },
+                    onPlanTrip = { onPlanTrip(null) },
+                    onClose = closeSearch.takeIf { searchOpen },
+                    resultsAbove = true,
+                    modifier = Modifier.imePadding(),
+                )
             }
         }
     }
@@ -379,6 +413,7 @@ fun LineMapScreen(
 @Composable
 private fun LayersPanel(layers: Set<MapLayer>, onSet: (MapLayer, Boolean) -> Unit, onClose: () -> Unit) {
     val colors = Calm.colors
+    val haptics = LocalHaptics.current
     Panel(Modifier.width(236.dp), glass = true, padding = PaddingValues(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -397,7 +432,7 @@ private fun LayersPanel(layers: Set<MapLayer>, onSet: (MapLayer, Boolean) -> Uni
         Spacer(Modifier.height(6.dp))
         MapLayer.entries.chunked(2).forEach { pair ->
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(bottom = 6.dp)) {
-                pair.forEach { layer -> LayerChip(layer, on = layer in layers, onToggle = { onSet(layer, it) }, modifier = Modifier.weight(1f)) }
+                pair.forEach { layer -> LayerChip(layer, on = layer in layers, onToggle = { haptics.toggle(it); onSet(layer, it) }, modifier = Modifier.weight(1f)) }
             }
         }
     }
@@ -566,6 +601,8 @@ private fun Search(
     onPlanTrip: () -> Unit,
     modifier: Modifier = Modifier,
     resultsAbove: Boolean = false,
+    /** Set while the field was opened from its button: folds it away again. */
+    onClose: (() -> Unit)? = null,
 ) {
     val focus = LocalFocusManager.current
     // The search pill with the trip planner's button beside it.
@@ -576,15 +613,25 @@ private fun Search(
                 onValueChange = onQueryChange,
                 placeholder = stringResource(R.string.linemap_search_hint),
                 glass = true,
+                autoFocus = onClose != null,
                 modifier = Modifier.weight(1f),
             )
-            CircleIconButton(
-                Icons.Filled.Directions,
-                contentDescription = stringResource(R.string.linemap_plan_trip),
-                onClick = onPlanTrip,
-                tint = Calm.colors.accent,
-                glass = true,
-            )
+            if (onClose != null) {
+                CircleIconButton(
+                    Icons.Filled.Close,
+                    contentDescription = stringResource(R.string.linemap_close_stop),
+                    onClick = { focus.clearFocus(); onClose() },
+                    glass = true,
+                )
+            } else {
+                CircleIconButton(
+                    Icons.Filled.Directions,
+                    contentDescription = stringResource(R.string.linemap_plan_trip),
+                    onClick = onPlanTrip,
+                    tint = Calm.colors.accent,
+                    glass = true,
+                )
+            }
         }
     }
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -735,13 +782,15 @@ private fun LinePanel(
                         )
                     }
                 }
-                ConnectionChips(state.connections, Modifier.padding(top = 4.dp))
             }
         }
-        if (state.announcements.isNotEmpty()) {
-            Row(
+        // Notices and connections share one row, so the card stays short over the map.
+        if (state.announcements.isNotEmpty() || state.connections.isNotEmpty()) Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 10.dp, end = 16.dp, top = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (state.announcements.isNotEmpty()) Row(
                 Modifier
-                    .padding(start = 10.dp, end = 10.dp, top = 8.dp)
                     .clip(Calm.PillShape)
                     .clickable(role = Role.Button) { showAnnouncements = !showAnnouncements }
                     .padding(horizontal = 6.dp, vertical = 8.dp),
@@ -755,6 +804,9 @@ private fun LinePanel(
                     color = Calm.colors.onWarningSoft,
                 )
             }
+            ConnectionChips(state.connections, Modifier.padding(horizontal = 6.dp, vertical = 6.dp))
+        }
+        if (state.announcements.isNotEmpty()) {
             if (showAnnouncements) {
                 Column(
                     Modifier.padding(horizontal = 12.dp).heightIn(max = 220.dp).verticalScroll(rememberScrollState()),
@@ -764,7 +816,7 @@ private fun LinePanel(
                 }
             }
         }
-        Hairline(Modifier.padding(top = 10.dp), inset = 16.dp)
+        Hairline(Modifier.padding(top = 6.dp), inset = 16.dp)
         Row(Modifier.padding(start = 16.dp, end = 6.dp, top = 2.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
                 if (state.line?.mode?.hasLiveVehicles == false) {
@@ -790,43 +842,9 @@ private fun LinePanel(
     }
 }
 
-/** Shown on the Map tab before a line is chosen, over the all-lines overlay. */
-@Composable
-private fun OverviewPanel(overview: List<OverviewRoute>) {
-    // Two shapes (one per direction) per bus line.
-    val busLines = overview.count { it.mode == TransitMode.BUS } / 2
-    // One colour per mode for the legend: the first line's (tram lines each have their own).
-    val legend = overview.filter { it.mode != TransitMode.BUS }.distinctBy { it.mode }.sortedBy { it.mode }
-    Panel(Modifier.fillMaxWidth(), glass = true) {
-        Text(stringResource(R.string.linemap_overview_title), style = MaterialTheme.typography.titleSmall, color = Calm.colors.text)
-        Spacer(Modifier.size(2.dp))
-        Text(
-            if (busLines == 0) stringResource(R.string.linemap_overview_hint)
-            else pluralStringResource(R.plurals.linemap_overview_count, busLines, busLines),
-            style = MaterialTheme.typography.bodyMedium,
-            color = Calm.colors.textSecondary,
-        )
-        if (legend.isNotEmpty()) {
-            FlowRow(
-                Modifier.padding(top = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                legend.forEach { route ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        ModeIcon(route.mode, size = 22.dp)
-                        Spacer(Modifier.width(6.dp))
-                        Text(modeLabel(route.mode), style = MaterialTheme.typography.labelMedium, color = Calm.colors.textSecondary)
-                    }
-                }
-            }
-        }
-    }
-}
-
 @Composable
 private fun DirectionLegend(direction: Direction, label: String, next: NextDepartures? = null) {
-    val dot by animateColorAsState(TransitColors.forDirection(direction), tween(420), label = "direction")
+    val dot by animateColorAsState(TransitColors.forDirection(direction), tween(MotionTokens.STANDARD), label = "direction")
     // Switching direction: the new label and times slide in as the old ones leave.
     RollingText("$direction|$label") {
     Row(verticalAlignment = Alignment.CenterVertically) {

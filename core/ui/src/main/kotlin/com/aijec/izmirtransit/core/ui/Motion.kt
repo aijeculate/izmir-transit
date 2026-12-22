@@ -5,7 +5,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -13,6 +13,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -31,7 +33,16 @@ import kotlinx.coroutines.delay
 val SettleEasing = CubicBezierEasing(0.2f, 0.9f, 0.25f, 1f)
 
 /** A spring with a little overshoot, for panels and the tab pill. */
-fun <T> bouncySpring() = spring<T>(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)
+fun <T> bouncySpring() = spring<T>(dampingRatio = 0.76f, stiffness = 900f)
+
+/** How long things take. Short: motion explains what changed, it must never be waited for. */
+object MotionTokens {
+    /** Colours, small fades. */
+    const val QUICK = 120
+
+    /** Panels, screens, labels. */
+    const val STANDARD = 200
+}
 
 /**
  * True when the user turned animations off (Settings › Accessibility › Remove animations,
@@ -86,6 +97,25 @@ fun Modifier.entrance(entrance: Entrance, index: Int): Modifier = composed {
 }
 
 /**
+ * A button's press: it gives a little under the finger and springs back. Put [modifier] first
+ * (it scales everything after it) and hand [source] to `clickable`.
+ */
+class PressMotion internal constructor(val source: MutableInteractionSource, val modifier: Modifier)
+
+@Composable
+fun rememberPressMotion(): PressMotion {
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val still = rememberReducedMotion()
+    val scale by animateFloatAsState(
+        if (pressed && !still) 0.93f else 1f,
+        spring(dampingRatio = 0.55f, stiffness = 1_200f),
+        label = "press",
+    )
+    return PressMotion(source, Modifier.graphicsLayer { scaleX = scale; scaleY = scale })
+}
+
+/**
  * Text that rolls when it changes, like a departure board: the old value slides up and out,
  * the new one comes up from below. Used for live minutes.
  */
@@ -99,15 +129,15 @@ fun RollingText(value: String, modifier: Modifier = Modifier, content: @Composab
         targetState = value,
         modifier = modifier,
         transitionSpec = {
-            (slideInVertically(tween(380, easing = SettleEasing)) { it * 6 / 10 } + fadeIn(tween(380))) togetherWith
-                (slideOutVertically(tween(300, easing = SettleEasing)) { -it * 6 / 10 } + fadeOut(tween(200))) using
+            (slideInVertically(tween(220, easing = SettleEasing)) { it * 6 / 10 } + fadeIn(tween(160))) togetherWith
+                (slideOutVertically(tween(180, easing = SettleEasing)) { -it * 6 / 10 } + fadeOut(tween(110))) using
                 SizeTransform(clip = true)
         },
         label = "rolling",
     ) { content(it) }
 }
 
-private const val STAGGER_MILLIS = 55L
-private const val MAX_STAGGERED = 8
-private const val ENTRANCE_MILLIS = 560
-private const val ENTRANCE_WINDOW_MILLIS = 1_400L
+private const val STAGGER_MILLIS = 28L
+private const val MAX_STAGGERED = 6
+private const val ENTRANCE_MILLIS = 300
+private const val ENTRANCE_WINDOW_MILLIS = 700L

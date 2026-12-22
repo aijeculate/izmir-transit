@@ -15,11 +15,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.aijec.izmirtransit.core.data.live.BusMotion
 import com.aijec.izmirtransit.core.data.live.DrawnBus
 import com.aijec.izmirtransit.core.model.Direction
@@ -30,6 +35,7 @@ import com.aijec.izmirtransit.core.model.Stop
 import com.aijec.izmirtransit.core.model.TransitMode
 import com.aijec.izmirtransit.core.model.geo.LatLng
 import com.aijec.izmirtransit.core.model.geo.MeasuredPolyline
+import com.aijec.izmirtransit.core.model.geo.distanceMeters
 import com.aijec.izmirtransit.core.ui.Calm
 import com.aijec.izmirtransit.core.ui.TransitColors
 import com.google.android.gms.maps.CameraUpdateFactory
@@ -66,11 +72,17 @@ import androidx.compose.runtime.mutableFloatStateOf
 import com.aijec.izmirtransit.core.ui.rememberReducedMotion
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.yield
+import kotlin.math.cos
+import kotlin.math.pow
 import com.google.android.gms.maps.model.LatLng as GLatLng
 
 private val IZMIR_CENTER = GLatLng(38.4237, 27.1428)
-private const val VEHICLE_FRAME_MILLIS = 66L
-private const val ROUTE_FADE_MILLIS = 420
+private const val ROUTE_FADE_MILLIS = 200
+private const val CAMERA_MILLIS = 450
+/** Waking a little early lands on the next screen frame instead of the one after it. */
+private const val FRAME_SLACK_MILLIS = 4L
+/** A tap on a bus or an arrow within this of a stop means the stop. */
+private val STOP_TAP_REACH = 32.dp
 /** One flowing chevron per this much route, at most [MAX_CHEVRONS] (each is a marker moved every frame). */
 private const val CHEVRON_SPACING_METERS = 500.0
 private const val MAX_CHEVRONS = 24
@@ -79,10 +91,16 @@ private const val CHEVRON_PERIOD_MILLIS = 1_800L
 private const val CHEVRON_FRAME_MILLIS = 66L
 
 /** Zoom bands that change how stops are drawn. */
-private enum class StopDetail { NONE, DOTS, BADGES }
+private enum class StopDetail { NONE, DOTS, BADGES, CLOSE }
 
 private fun LatLng.toGoogle() = GLatLng(latitude, longitude)
 private fun GLatLng.toModel() = LatLng(latitude, longitude)
+
+/** Screen pixels per metre at [zoom]: Google's world is 256 dp wide at zoom 0. */
+private fun pixelsPerMeter(zoom: Float, density: Float): Double =
+    density * 256.0 * 2.0.pow(zoom.toDouble()) / (EARTH_CIRCUMFERENCE_METERS * cos(Math.toRadians(IZMIR_CENTER.latitude)))
+
+private const val EARTH_CIRCUMFERENCE_METERS = 40_075_016.7
 
 /**
  * The app's Google map: the overview of every route, one selected line (both directions,
@@ -126,6 +144,11 @@ fun TransitMap(
      * line isn't fitted again.
      */
     memoryKey: String? = null,
+    /**
+     * Extra room to leave under a fitted line, for a card that is taller than
+     * [contentPadding]. Kept out of the padding because changing that moves the map.
+     */
+    fitExtraBottom: Dp = 0.dp,
     onStopClick: (Stop) -> Unit = {},
     onMapClick: () -> Unit = {},
     onMapLongClick: (LatLng) -> Unit = {},
@@ -151,15 +174,31 @@ fun TransitMap(
             when {
                 zoom < 12.5f -> StopDetail.NONE
                 zoom < 14.8f -> StopDetail.DOTS
-                else -> StopDetail.BADGES
+                zoom < 16.2f -> StopDetail.BADGES
+                else -> StopDetail.CLOSE
             }
         }
     }
 
-    // Vehicles: each poll feeds the motion model, and a ~15 fps loop moves them along the route.
+    // Vehicles: each poll feeds the motion model, and [Vehicles] moves them along the route.
     val motion = remember { BusMotion() }
     val measuredRoutes = remember(routes) { routes.filter { it.shape.size >= 2 }.associate { it.direction to MeasuredPolyline(it.shape) } }
     LaunchedEffect(buses, measuredRoutes) { motion.update(buses, measuredRoutes, SystemClock.elapsedRealtime()) }
+
+    // Buses and arrows lie over the line's stops and take their taps (Google gives a tap to the
+    // topmost marker), so a tap on one opens the stop it is standing on.
+    val tapStopAt by rememberUpdatedState<(GLatLng) -> Unit>({ point ->
+        if (detail != StopDetail.NONE) {
+            val reach = with(density) { STOP_TAP_REACH.toPx() } / pixelsPerMeter(camera.position.zoom, density.density)
+            val at = point.toModel()
+            (routes.flatMap { it.stops } + areaStops)
+                .map { it to distanceMeters(at, it.location) }
+                .filter { it.second <= reach }
+                .minByOrNull { it.second }
+                ?.let { onStopClick(it.first) }
+        }
+    })
+    val onOverlayTap: (GLatLng) -> Unit = remember { { tapStopAt(it) } }
 
     // Marker artwork.
     val chevron = rememberChevron()
@@ -221,7 +260,7 @@ fun TransitMap(
         val busRoutes = remember(overview) { overview.filter { it.mode == TransitMode.BUS }.map { it.points } }
         val busTiles = remember(busRoutes, busColor) { if (busRoutes.isEmpty()) null else RouteTileProvider(busRoutes, busColor, widthPx = 1.6f) }
         // At street level the faint bus web reads as extra roads; the stop badges take over.
-        busTiles?.let { TileOverlay(it, fadeIn = false, visible = detail != StopDetail.BADGES, zIndex = 0f) }
+        busTiles?.let { TileOverlay(it, fadeIn = false, visible = detail < StopDetail.BADGES, zIndex = 0f) }
 
         val drawnOverview = remember { mutableListOf<Polyline>() }
         MapEffect(overview, colors.accent, colors.isDark) { map ->
@@ -303,11 +342,22 @@ fun TransitMap(
                     outboundLook -> badgeOutbound
                     else -> badgeReturn
                 }
+                // Close up, badges step aside to the kerb (right of travel) so a bus at the stop
+                // doesn't cover them.
+                val sides = remember(route, detail == StopDetail.CLOSE) {
+                    if (detail == StopDetail.CLOSE) kerbSides(route) else emptyMap()
+                }
+                val sideIcons = sides.values.map { it.step }.distinct().sorted().associateWith { step ->
+                    key("side", route.direction, step) {
+                        rememberSideBadge(routeMode, if (outboundLook) TransitColors.Outbound else TransitColors.Return, step)
+                    }
+                }
                 for (stop in route.stops) {
                     key("line-stop", route.direction, stop.code) {
+                        val side = sides[stop.code]
                         Marker(
-                            state = rememberUpdatedMarkerState(stop.location.toGoogle()),
-                            icon = icon,
+                            state = rememberUpdatedMarkerState((side?.onRoad ?: stop.location).toGoogle()),
+                            icon = side?.let { sideIcons[it.step] } ?: icon,
                             anchor = androidx.compose.ui.geometry.Offset(0.5f, 0.5f),
                             zIndex = 5f,
                             contentDescription = stop.name,
@@ -337,12 +387,16 @@ fun TransitMap(
         // --- Chevrons flowing along the selected line, the way its vehicles travel.
         if (!reducedMotion) {
             for (route in routes) key("flow", route.direction) {
-                if (route.shape.size >= 2) FlowingChevrons(route, flowChevron)
+                if (route.shape.size >= 2) {
+                    FlowingChevrons(route, flowChevron, area = { nearbyArea(camera.position, mapSize, density.density) }, onTap = onOverlayTap)
+                }
             }
         }
 
         // --- Live vehicles.
-        if (buses.isNotEmpty()) Vehicles(motion, vehicleIcon)
+        if (buses.isNotEmpty()) {
+            Vehicles(motion, vehicleIcon, pixelsPerMeter = { pixelsPerMeter(camera.position.zoom, density.density) }, onTap = onOverlayTap)
+        }
 
         // --- A planned journey.
         plan?.let { journey ->
@@ -403,7 +457,10 @@ fun TransitMap(
         val all = routes.flatMap { it.shape }
         if (all.size < 2 || fitted == key) return@LaunchedEffect
         fitted = key
-        camera.animate(CameraUpdateFactory.newLatLngBounds(bounds(all), 0), 800)
+        val free = with(density) { mapSize.height - (contentPadding.top + contentPadding.bottom).toPx() }
+        val extra = with(density) { fitExtraBottom.toPx() }
+        val area = if (extra > 0 && free > 2 * extra) bounds(all).extendedSouth(extra / (free - extra)) else bounds(all)
+        camera.animate(CameraUpdateFactory.newLatLngBounds(area, 0), CAMERA_MILLIS)
     }
     LaunchedEffect(loaded, plan, fitKey) {
         val journey = plan ?: return@LaunchedEffect
@@ -412,12 +469,12 @@ fun TransitMap(
         if (fitted == key) return@LaunchedEffect
         fitted = key
         val all = journey.legs.flatMap { it.points } + journey.origin + journey.destination
-        camera.animate(CameraUpdateFactory.newLatLngBounds(bounds(all), with(density) { 24.dp.roundToPx() }), 800)
+        camera.animate(CameraUpdateFactory.newLatLngBounds(bounds(all), with(density) { 24.dp.roundToPx() }), CAMERA_MILLIS)
     }
     LaunchedEffect(loaded, overview.isNotEmpty() && routes.isEmpty() && plan == null) {
         // Only on a fresh map: a remembered camera is where the user left it.
         if (loaded && remembered == null && !pendingRequest && overview.isNotEmpty() && routes.isEmpty() && plan == null && camera.position.zoom < 11.5f) {
-            camera.animate(CameraUpdateFactory.newLatLngZoom(IZMIR_CENTER, 10.6f), 600)
+            camera.animate(CameraUpdateFactory.newLatLngZoom(IZMIR_CENTER, 10.6f), CAMERA_MILLIS)
         }
     }
     LaunchedEffect(loaded, cameraRequest) {
@@ -425,7 +482,7 @@ fun TransitMap(
         if (!loaded || request.id == handledRequest) return@LaunchedEffect
         handledRequest = request.id
         memoryKey?.let { CameraMemory.handledRequest[it] = request.id }
-        camera.animate(CameraUpdateFactory.newLatLngZoom(request.target.toGoogle(), request.zoom), 800)
+        camera.animate(CameraUpdateFactory.newLatLngZoom(request.target.toGoogle(), request.zoom), CAMERA_MILLIS)
     }
     LaunchedEffect(loaded, camera.isMoving) {
         if (!loaded || camera.isMoving) return@LaunchedEffect
@@ -455,17 +512,25 @@ fun TransitMap(
 }
 
 /**
- * Moving vehicles, in their own composable: their positions change ~15 times a second, and
- * only these markers should recompose for it, not every stop on the map.
+ * Moving vehicles, in their own composable: only these markers should recompose as they move,
+ * not every stop on the map.
+ *
+ * The frame rate follows what can be seen ([BusMotion.frameDelayMillis]): every screen frame
+ * at street level, a few a second over the whole city, and none at all while the app is in
+ * the background.
  */
 @Composable
 @GoogleMapComposable
-private fun Vehicles(motion: BusMotion, icon: BitmapDescriptor) {
+private fun Vehicles(motion: BusMotion, icon: BitmapDescriptor, pixelsPerMeter: () -> Double, onTap: (GLatLng) -> Unit) {
     var vehicles by remember { mutableStateOf<Map<Int, DrawnBus>>(emptyMap()) }
-    LaunchedEffect(motion) {
-        while (isActive) {
-            vehicles = motion.drawnAt(SystemClock.elapsedRealtime())
-            delay(VEHICLE_FRAME_MILLIS)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(motion, lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) {
+                withFrameNanos { vehicles = motion.drawnAt(SystemClock.elapsedRealtime()) }
+                val wait = motion.frameDelayMillis(SystemClock.elapsedRealtime(), pixelsPerMeter())
+                delay((wait - FRAME_SLACK_MILLIS).coerceAtLeast(1))
+            }
         }
     }
     for ((id, bus) in vehicles) {
@@ -483,6 +548,7 @@ private fun Vehicles(motion: BusMotion, icon: BitmapDescriptor) {
                 rotation = heading,
                 anchor = androidx.compose.ui.geometry.Offset(0.5f, 0.5f),
                 zIndex = 8f,
+                onClick = { onTap(it.position); true },
             )
         }
     }
@@ -491,41 +557,90 @@ private fun Vehicles(motion: BusMotion, icon: BitmapDescriptor) {
 /**
  * Chevrons gliding along a route in its direction of travel, evenly spaced: each moves one
  * spacing per cycle, so the row looks endless. Flat markers turn with the map. In their own
- * composable, like [Vehicles], so only they recompose on each frame.
+ * composable, like [Vehicles], so only they recompose on each frame. Those outside [area]
+ * aren't drawn, and all of them rest while the app is in the background.
  */
 @Composable
 @GoogleMapComposable
-private fun FlowingChevrons(route: LineRoute, icon: BitmapDescriptor) {
+private fun FlowingChevrons(route: LineRoute, icon: BitmapDescriptor, area: () -> LatLngBounds?, onTap: (GLatLng) -> Unit) {
     val path = remember(route) { MeasuredPolyline(route.shape) }
     val count = remember(path) { (path.lengthMeters / CHEVRON_SPACING_METERS).toInt().coerceIn(3, MAX_CHEVRONS) }
     val spacing = path.lengthMeters / count
     var phase by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(path) {
+    var visible by remember { mutableStateOf<LatLngBounds?>(null) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(path, lifecycle) {
         val start = SystemClock.elapsedRealtime()
-        while (isActive) {
-            phase = ((SystemClock.elapsedRealtime() - start) % CHEVRON_PERIOD_MILLIS) / CHEVRON_PERIOD_MILLIS.toFloat()
-            delay(CHEVRON_FRAME_MILLIS)
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) {
+                visible = area()
+                phase = ((SystemClock.elapsedRealtime() - start) % CHEVRON_PERIOD_MILLIS) / CHEVRON_PERIOD_MILLIS.toFloat()
+                delay(CHEVRON_FRAME_MILLIS)
+            }
         }
     }
     for (i in 0 until count) {
         key(i) {
             val along = (i + phase) * spacing
-            val point = path.pointAt(along)
-            val ahead = path.pointAt((along + 10.0).coerceAtMost(path.lengthMeters))
-            val behind = path.pointAt((along - 10.0).coerceAtLeast(0.0))
-            val state = remember { MarkerState(point.toGoogle()) }
-            state.position = point.toGoogle()
-            Marker(
-                state = state,
-                icon = icon,
-                flat = true,
-                rotation = bearing(behind, ahead),
-                anchor = androidx.compose.ui.geometry.Offset(0.5f, 0.5f),
-                zIndex = 4.2f,
-            )
+            val point = path.pointAt(along).toGoogle()
+            if (visible?.contains(point) != false) {
+                val state = remember { MarkerState(point) }
+                state.position = point
+                Marker(
+                    state = state,
+                    icon = icon,
+                    flat = true,
+                    rotation = path.bearingAt(along),
+                    anchor = androidx.compose.ui.geometry.Offset(0.5f, 0.5f),
+                    zIndex = 4.2f,
+                    onClick = { onTap(it.position); true },
+                )
+            }
         }
     }
 }
+
+/** Where a close-up stop is drawn: its point on the road, and the side its badge stands on. */
+private data class KerbSide(val onRoad: LatLng, val step: Int)
+
+/** Each stop's place on [route] and its kerb: the right-hand side of the direction of travel. */
+private fun kerbSides(route: LineRoute): Map<String, KerbSide> {
+    if (route.shape.size < 2) return emptyMap()
+    val path = MeasuredPolyline(route.shape)
+    return route.stops.mapNotNull { stop ->
+        val spot = path.project(stop.location)?.takeIf { it.distanceFromLineMeters <= MAX_KERB_METERS } ?: return@mapNotNull null
+        stop.code to KerbSide(path.pointAt(spot.distanceAlongMeters), sideStep(path.bearingAt(spot.distanceAlongMeters) + 90.0))
+    }.toMap()
+}
+
+/** A stop further than this from its line's shape is drawn where it is. */
+private const val MAX_KERB_METERS = 60.0
+
+/** The way the route runs at [along], degrees clockwise from north. */
+private fun MeasuredPolyline.bearingAt(along: Double): Float =
+    bearing(pointAt((along - 10.0).coerceAtLeast(0.0)), pointAt((along + 10.0).coerceAtMost(lengthMeters)))
+
+/**
+ * The area within a screen's size of the camera's target in every direction: generous, since
+ * the target sits above the middle of the screen. Null until the map has a size.
+ */
+private fun nearbyArea(position: CameraPosition, size: IntSize, density: Float): LatLngBounds? {
+    if (size == IntSize.Zero) return null
+    val scale = pixelsPerMeter(position.zoom, density)
+    val latitude = size.height / scale / METERS_PER_DEGREE
+    val longitude = size.width / scale / (METERS_PER_DEGREE * cos(Math.toRadians(position.target.latitude)))
+    val target = position.target
+    return LatLngBounds(
+        GLatLng(target.latitude - latitude, target.longitude - longitude),
+        GLatLng(target.latitude + latitude, target.longitude + longitude),
+    )
+}
+
+private const val METERS_PER_DEGREE = 111_320.0
+
+/** These bounds with their south edge moved down by [fraction] of their height. */
+private fun LatLngBounds.extendedSouth(fraction: Float): LatLngBounds =
+    LatLngBounds(GLatLng(southwest.latitude - (northeast.latitude - southwest.latitude) * fraction, southwest.longitude), northeast)
 
 /** Compass bearing from [from] to [to], degrees clockwise from north. */
 private fun bearing(from: LatLng, to: LatLng): Float {

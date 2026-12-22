@@ -59,6 +59,7 @@ import com.aijec.izmirtransit.core.model.ThemeMode
 import com.aijec.izmirtransit.core.model.UiStyle
 import com.aijec.izmirtransit.core.ui.Calm
 import com.aijec.izmirtransit.core.ui.Hairline
+import com.aijec.izmirtransit.core.ui.LocalHaptics
 import com.aijec.izmirtransit.core.ui.Panel
 import com.aijec.izmirtransit.core.ui.ScreenHeader
 import com.aijec.izmirtransit.core.ui.SectionLabel
@@ -107,6 +108,8 @@ class SettingsViewModel @Inject constructor(
 
     fun setSearchAtBottom(bottom: Boolean) = viewModelScope.launch { repository.setSearchAtBottom(bottom) }
 
+    fun setHaptics(enabled: Boolean) = viewModelScope.launch { repository.setHaptics(enabled) }
+
     fun setStyle(style: UiStyle) = viewModelScope.launch { repository.setStyle(style) }
 
     fun setShowBothDirections(both: Boolean) = viewModelScope.launch { repository.setShowBothDirections(both) }
@@ -127,6 +130,7 @@ fun SettingsRoute(onBack: () -> Unit, viewModel: SettingsViewModel = hiltViewMod
         onThemeMode = { viewModel.setThemeMode(it) },
         onAccent = { viewModel.setAccent(it) },
         onSearchAtBottom = { viewModel.setSearchAtBottom(it) },
+        onHaptics = { viewModel.setHaptics(it) },
         onStyle = { viewModel.setStyle(it) },
         onShowBothDirections = { viewModel.setShowBothDirections(it) },
         onRingAsRoundTrip = { viewModel.setRingAsRoundTrip(it) },
@@ -154,6 +158,7 @@ fun SettingsScreen(
     onThemeMode: (ThemeMode) -> Unit,
     onAccent: (AccentTheme) -> Unit,
     onSearchAtBottom: (Boolean) -> Unit,
+    onHaptics: (Boolean) -> Unit = {},
     onStyle: (UiStyle) -> Unit = {},
     onShowBothDirections: (Boolean) -> Unit = {},
     onRingAsRoundTrip: (Boolean) -> Unit = {},
@@ -222,6 +227,17 @@ fun SettingsScreen(
                         AccentSwatch(accent, selected = accent == settings.accent, onClick = { onAccent(accent) })
                     }
                 }
+            }
+        }
+
+        item {
+            Panel(Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)) {
+                SettingSwitch(
+                    title = stringResource(R.string.settings_haptics),
+                    hint = stringResource(R.string.settings_haptics_hint),
+                    checked = settings.haptics,
+                    onChange = onHaptics,
+                )
             }
         }
 
@@ -395,10 +411,15 @@ private fun LanguageControl() {
 @Composable
 private fun SettingSwitch(title: String, hint: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     val colors = Calm.colors
+    val haptics = LocalHaptics.current
+    val set: (Boolean) -> Unit = {
+        haptics.toggle(it)
+        onChange(it)
+    }
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(role = Role.Switch) { onChange(!checked) }
+            .clickable(role = Role.Switch) { set(!checked) }
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -409,7 +430,7 @@ private fun SettingSwitch(title: String, hint: String, checked: Boolean, onChang
         Spacer(Modifier.width(12.dp))
         Switch(
             checked = checked,
-            onCheckedChange = onChange,
+            onCheckedChange = set,
             colors = SwitchDefaults.colors(
                 checkedTrackColor = colors.accent,
                 checkedThumbColor = colors.onAccent,

@@ -56,6 +56,9 @@ fun Calm.selectedFill(): Color {
     return when {
         style == UiStyle.LIQUID_GLASS && colors.isDark -> Color.White.copy(alpha = 0.16f)
         style == UiStyle.LIQUID_GLASS -> Color.White.copy(alpha = 0.9f)
+        // The track is lighter than a panel on dark themes (much lighter on AMOLED), so a panel
+        // coloured pill there read as the option that is NOT selected.
+        colors.isDark -> Color.White.copy(alpha = 0.20f)
         else -> colors.panel
     }
 }

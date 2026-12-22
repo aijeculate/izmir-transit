@@ -7,6 +7,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import java.time.Clock
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.min
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
@@ -18,14 +19,19 @@ import kotlin.time.Duration.Companion.seconds
  *
  * On failure the last good data is kept and marked [LiveStatus.STALE]; retryable errors
  * back off exponentially (2 s, 4 s, … up to 1 min), non-retryable ones retry after 1 min.
+ *
+ * [initial] is a recent snapshot from an earlier collection (see [LiveCache]): it is shown at
+ * once instead of a loading state, and the first request waits until it is [interval] old.
  */
 fun <T> pollLive(
     interval: Duration,
     clock: Clock,
+    initial: LiveSnapshot<T>? = null,
     fetch: suspend () -> FetchResult<T>,
 ): Flow<LiveSnapshot<T>> = flow {
-    var snapshot = LiveSnapshot<T>(data = null, status = LiveStatus.LOADING)
+    var snapshot = initial ?: LiveSnapshot<T>(data = null, status = LiveStatus.LOADING)
     emit(snapshot)
+    initial?.ageMillis(clock)?.let { age -> delay((interval.inWholeMilliseconds - age).coerceAtLeast(0)) }
     var failures = 0
     var rateLimits = 0
     while (true) {
@@ -58,6 +64,31 @@ fun <T> pollLive(
         delay(wait)
     }
 }
+
+/**
+ * The last good snapshot per key, so a screen shown again (Home after the map, a reopened
+ * stop) starts from it rather than from a loading bar. Entries older than [maxAge] are
+ * ignored: by then the buses have moved on.
+ */
+class LiveCache<T>(private val clock: Clock, private val maxAge: Duration) {
+    private val snapshots = ConcurrentHashMap<String, LiveSnapshot<T>>()
+
+    operator fun get(key: String): LiveSnapshot<T>? {
+        val snapshot = snapshots[key] ?: return null
+        val age = snapshot.ageMillis(clock) ?: return null
+        if (age <= maxAge.inWholeMilliseconds) return snapshot
+        snapshots.remove(key, snapshot)
+        return null
+    }
+
+    /** Keeps [snapshot] if it is a good one; stale and failed ones leave the last good one be. */
+    operator fun set(key: String, snapshot: LiveSnapshot<T>) {
+        if (snapshot.status == LiveStatus.FRESH && snapshot.data != null) snapshots[key] = snapshot
+    }
+}
+
+private fun LiveSnapshot<*>.ageMillis(clock: Clock): Long? =
+    lastUpdated?.let { (clock.millis() - it.toEpochMilli()).coerceAtLeast(0) }
 
 private val BASE_BACKOFF = 2.seconds
 

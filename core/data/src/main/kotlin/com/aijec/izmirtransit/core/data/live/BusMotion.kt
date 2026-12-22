@@ -4,6 +4,8 @@ import com.aijec.izmirtransit.core.model.Direction
 import com.aijec.izmirtransit.core.model.LiveBus
 import com.aijec.izmirtransit.core.model.geo.LatLng
 import com.aijec.izmirtransit.core.model.geo.MeasuredPolyline
+import com.aijec.izmirtransit.core.model.geo.distanceMeters
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.max
@@ -80,7 +82,7 @@ class BusMotion(
             }
             // Same coordinates as before: the server hasn't updated this bus. Keep
             // extrapolating from the last real update rather than restarting the clock.
-            if (kotlin.math.abs(along - existing.lastAlong) < 1.0) continue
+            if (abs(along - existing.lastAlong) < 1.0) continue
 
             val seconds = (nowMillis - existing.lastAt) / 1000.0
             val observed = if (seconds > 0) (along - existing.lastAlong) / seconds else 0.0
@@ -112,6 +114,32 @@ class BusMotion(
             val (position, direction) = positionOf(track, nowMillis)
             DrawnBus(position, direction, headingOf(track, nowMillis))
         }
+
+    /**
+     * How long the next frame can wait at [nowMillis] without the motion looking stepped: the
+     * time the fastest bus needs to cross half a pixel. Zoomed in that is every screen frame
+     * (60 fps); zoomed out, where a bus creeps a pixel or two a second, a few frames a second
+     * look exactly the same and cost far less. Nothing moving needs only the idle rate.
+     */
+    fun frameDelayMillis(nowMillis: Long, pixelsPerMeter: Double): Long {
+        val pixelsPerSecond = (tracks.values.maxOfOrNull { drawnSpeed(it, nowMillis) } ?: 0.0) * pixelsPerMeter
+        if (pixelsPerSecond <= 0.0) return IDLE_FRAME_MILLIS
+        return (1_000.0 * PIXELS_PER_FRAME / pixelsPerSecond).toLong().coerceIn(MIN_FRAME_MILLIS, IDLE_FRAME_MILLIS)
+    }
+
+    /** How fast a bus is drawn moving, in m/s: its predicted speed plus any correction glide. */
+    private fun drawnSpeed(track: Track, nowMillis: Long): Double = when (track) {
+        is Free -> if (nowMillis - track.changedAt < correctionMillis) glideSpeed(distanceMeters(track.from, track.to)) else 0.0
+        is OnRoute -> {
+            val predicting = nowMillis - track.lastAt < maxExtrapolationMillis
+            val predicted = if (predicting) (track.speed ?: 0.0) * speedFactor else 0.0
+            val gliding = nowMillis - track.correctionAt < correctionMillis
+            predicted + if (gliding) glideSpeed(abs(track.lastAlong - track.correctionFrom)) else 0.0
+        }
+    }
+
+    /** The glide's top speed: it eases out, so it starts at twice its average. */
+    private fun glideSpeed(meters: Double) = 2 * meters / (correctionMillis / 1_000.0)
 
     private fun headingOf(track: Track, nowMillis: Long): Double? = when (track) {
         is OnRoute -> {
@@ -162,3 +190,8 @@ data class DrawnBus(val position: LatLng, val direction: Direction, val heading:
 
 /** Half the stretch of route used to tell which way a bus faces. */
 private const val HEADING_SPAN_METERS = 12.0
+
+/** A step this small between frames still looks continuous. */
+private const val PIXELS_PER_FRAME = 0.5
+private const val MIN_FRAME_MILLIS = 16L
+private const val IDLE_FRAME_MILLIS = 250L

@@ -146,6 +146,14 @@ function searchField(id) {
 
 // ---------------------------------------------------------------- live bus arrivals at a stop
 
+/** The last arrivals per stop, so a screen shown again starts from them, not from a blank. */
+const lastArrivals = new Map();
+const MAX_ARRIVALS_AGE = 120000;
+function recentArrivals(stop) {
+  const known = lastArrivals.get(stop.code);
+  return known && Date.now() - known.at <= MAX_ARRIVALS_AGE ? known.arrivals : null;
+}
+
 /** Arrivals at a bus stop with ghosts dropped and an estimated time each. */
 async function busArrivals(stop) {
   const raw = await fetchStopArrivals(stop.code);
@@ -158,7 +166,9 @@ async function busArrivals(stop) {
     const eta = estimateEta(a.position, a.stopsLeft, stop.position, routes[a.direction]);
     out.push({ ...a, eta, line: db.lines.get(a.line) || { mode: "BUS", code: a.line, display: a.line, name: a.lineName } });
   }
-  return out.sort((x, y) => x.stopsLeft - y.stopsLeft || x.eta.minutes - y.eta.minutes);
+  out.sort((x, y) => x.stopsLeft - y.stopsLeft || x.eta.minutes - y.eta.minutes);
+  lastArrivals.set(stop.code, { at: Date.now(), arrivals: out });
+  return out;
 }
 
 function arrivalRow(a, compact = false) {
@@ -216,7 +226,9 @@ function homeView() {
       <button class="text-action" data-action="edit-favs">${editing ? t.done : t.edit}</button></div>
       <div class="fav-list">${list.map((key, i) => favCard(key, i, list.length)).join("")}</div>`;
     if (editing) return;
-    let busStops = 0;
+    // Every favourite stays live; with more than four each is asked less often instead.
+    const busStops = list.filter((key) => key[0] === "s" && db.stops.get(key.slice(2))?.mode === "BUS").length;
+    const interval = Math.max(30000, busStops * 7500);
     list.forEach((key) => {
       const [kind, code] = [key.slice(0, 1), key.slice(2)];
       if (kind !== "s") return;
@@ -224,11 +236,14 @@ function homeView() {
       const slot = box.querySelector(`[data-slot="${CSS.escape(key)}"]`);
       if (!stop || !slot) return;
       if (stop.mode === "BUS") {
-        if (++busStops > 4) { slot.innerHTML = `<p class="hint">${t.openStop} →</p>`; return; }
-        stopPolls.push(every(30000, async () => {
+        const show = (arrivals) => {
+          slot.innerHTML = arrivals.length ? arrivals.slice(0, 3).map((a) => arrivalRow(a, true)).join("") : `<p class="empty">${t.noBuses}</p>`;
+        };
+        const known = recentArrivals(stop);
+        if (known) show(known);
+        stopPolls.push(every(interval, async () => {
           try {
-            const arrivals = await busArrivals(stop);
-            slot.innerHTML = arrivals.length ? arrivals.slice(0, 3).map((a) => arrivalRow(a, true)).join("") : `<p class="empty">${t.noBuses}</p>`;
+            show(await busArrivals(stop));
           } catch (e) { if (!slot.innerHTML.includes("arrival")) slot.innerHTML = `<p class="hint">${liveErrorText(e)}</p>`; }
         }));
       } else {
@@ -465,7 +480,10 @@ function lineView(params) {
     drawRoute();
     if (isBus(line.code)) {
       stopPoll = every(15000, poll);
-      M.animateBuses((now) => motion.drawn(now).filter((b) => ring || detail.directions.length < 2 || b.direction === direction));
+      M.animateBuses(
+        (now) => motion.drawn(now).filter((b) => ring || detail.directions.length < 2 || b.direction === direction),
+        (now, scale) => motion.frameDelay(now, scale),
+      );
     }
     clockTimer = setInterval(render, 15000);
   }).catch(() => { panel.innerHTML = `<div class="panel"><p class="empty">${t.loadFailed}</p></div>`; });
@@ -524,6 +542,8 @@ function stopView(params) {
   M.flyTo(stop.position, 16);
 
   if (bus) {
+    const known = recentArrivals(stop);
+    if (known) list.innerHTML = known.length ? known.map((a) => arrivalRow(a)).join("") : `<p class="empty">${t.noBuses}</p>`;
     stopPoll = every(20000, async () => {
       try {
         const arrivals = await busArrivals(stop);

@@ -263,16 +263,22 @@ export function flyTo(position, zoom = 15.5) {
 export function zoom() { return map?.getZoom() ?? 0; }
 export function onMove(fn) { map?.on("moveend", fn); }
 
-// ---- ~15 fps bus animation, only while something supplies buses ----
+/** Screen pixels per metre at the current zoom (MapLibre's world is 512 px wide at zoom 0). */
+function pixelsPerMeter() {
+  return (512 * 2 ** map.getZoom()) / (40075016.7 * Math.cos((38.42 * Math.PI) / 180));
+}
+
+// ---- Bus animation, only while something supplies buses. `delay` says how long the next frame
+// can wait: every frame at street level, a few a second over the whole city. ----
 let provider = null, frame = 0, lastDraw = 0;
-export function animateBuses(fn) {
+export function animateBuses(fn, delay = () => 66) {
   provider = fn;
   cancelAnimationFrame(frame);
   if (!fn) { setBuses([]); return; }
   const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const tick = (ts) => {
     if (!provider) return;
-    if (ts - lastDraw >= (reduce ? 1000 : 66)) {
+    if (ts - lastDraw >= (reduce ? 1000 : delay(performance.now(), pixelsPerMeter()) - 4)) {
       lastDraw = ts;
       setBuses(provider(performance.now()));
     }

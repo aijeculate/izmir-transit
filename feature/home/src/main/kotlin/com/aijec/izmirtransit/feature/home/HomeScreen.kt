@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -87,6 +88,8 @@ import com.aijec.izmirtransit.core.ui.EtaText
 import com.aijec.izmirtransit.core.ui.FloatingBarClearance
 import com.aijec.izmirtransit.core.ui.Hairline
 import com.aijec.izmirtransit.core.ui.LineBadge
+import com.aijec.izmirtransit.core.ui.LocalHaptics
+import com.aijec.izmirtransit.core.ui.bouncySpring
 import com.aijec.izmirtransit.core.ui.Panel
 import com.aijec.izmirtransit.core.ui.PillButton
 import com.aijec.izmirtransit.core.ui.PillSearchField
@@ -110,6 +113,8 @@ fun HomeRoute(
     onPlanTrip: () -> Unit = {},
     onShowOnMap: () -> Unit = {},
     onPlanTo: (name: String, location: LatLng) -> Unit = { _, _ -> },
+    /** Something typed that isn't a line or a stop: find it in the trip planner. */
+    onSearchPlace: (String) -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val saved by viewModel.saved.collectAsStateWithLifecycle()
@@ -135,6 +140,7 @@ fun HomeRoute(
         onShowOnMap = { code -> viewModel.showOnMap(code); onShowOnMap() },
         saved = saved,
         onPlanTo = onPlanTo,
+        onSearchPlace = onSearchPlace,
         editActions = FavouriteEditActions(viewModel::moveFavourite, viewModel::removeFavourite),
         search = search,
         onQueryChange = viewModel::onQueryChange,
@@ -162,6 +168,7 @@ fun HomeScreen(
     editActions: FavouriteEditActions = FavouriteEditActions(),
     saved: SavedPlaces = SavedPlaces(),
     onPlanTo: (name: String, location: LatLng) -> Unit = { _, _ -> },
+    onSearchPlace: (String) -> Unit = {},
     search: HomeSearch = HomeSearch(),
     onQueryChange: (String) -> Unit = {},
 ) {
@@ -196,18 +203,12 @@ fun HomeScreen(
             }
         }
         item("search") {
-            PillSearchField(
-                value = search.query,
-                onValueChange = onQueryChange,
-                placeholder = stringResource(R.string.home_search_hint),
-                modifier = Modifier.entrance(entrance, 1),
-            )
+            SearchCard(search.query, onQueryChange, onPlanTrip, saved, onPlanTo, Modifier.entrance(entrance, 1))
         }
         if (search.active) {
-            searchResults(search, openLine, openStop)
+            searchResults(search, openLine, openStop, onSearchPlace = { focus.clearFocus(); onQueryChange(""); onSearchPlace(it) })
             return@LazyColumn
         }
-        item("where-to") { Box(Modifier.entrance(entrance, 1)) { WhereTo(onPlanTrip, saved, onPlanTo) } }
 
         item("fav-label") {
             SectionLabel(stringResource(R.string.home_favourites), Modifier.entrance(entrance, 2)) {
@@ -293,9 +294,33 @@ fun HomeScreen(
 }
 
 /** Lines and stops matching Home's search, in place of the usual cards while something is typed. */
-private fun LazyListScope.searchResults(search: HomeSearch, onOpenLine: (String) -> Unit, onOpenStop: (String) -> Unit) {
+private fun LazyListScope.searchResults(
+    search: HomeSearch,
+    onOpenLine: (String) -> Unit,
+    onOpenStop: (String) -> Unit,
+    onSearchPlace: (String) -> Unit,
+) {
+    // An address or a venue is for the trip planner; a bare number is always a line or a stop.
+    val offersPlace = search.query.any { it.isLetter() }
+    if (offersPlace) {
+        item("search-place") {
+            Panel(Modifier.fillMaxWidth(), padding = PaddingValues(0.dp)) {
+                CalmRow(onClick = { onSearchPlace(search.query.trim()) }, padding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) {
+                    Icon(Icons.Filled.Directions, contentDescription = null, tint = Calm.colors.accent, modifier = Modifier.size(22.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        stringResource(R.string.home_search_place, search.query.trim()),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = Calm.colors.text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
     if (!search.hasResults) {
-        item("search-none") {
+        if (!offersPlace) item("search-none") {
             Panel(Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.home_search_no_results), style = MaterialTheme.typography.bodyMedium, color = Calm.colors.textSecondary)
             }
@@ -347,37 +372,50 @@ private fun LazyListScope.searchResults(search: HomeSearch, onOpenLine: (String)
     }
 }
 
-/** Date line and a time-of-day greeting in İzmir time. */
-/** The trip planner's front door: looks like a search field, opens the planner. */
+/**
+ * Home's one search box: lines, stops and places. The button beside it opens the trip planner,
+ * and home and work are one tap away once they are saved there.
+ */
 @Composable
-private fun WhereTo(onClick: () -> Unit, saved: SavedPlaces, onPlanTo: (String, LatLng) -> Unit) {
+private fun SearchCard(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    onPlanTrip: () -> Unit,
+    saved: SavedPlaces,
+    onPlanTo: (String, LatLng) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val colors = Calm.colors
-    Panel(Modifier.fillMaxWidth(), padding = PaddingValues(0.dp)) {
-        CalmRow(onClick = onClick, padding = PaddingValues(horizontal = 16.dp, vertical = 16.dp)) {
-            Icon(Icons.Filled.Directions, contentDescription = null, tint = colors.accent, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.width(12.dp))
-            Text(stringResource(R.string.home_where_to), style = MaterialTheme.typography.bodyLarge, color = colors.textSecondary)
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PillSearchField(
+                value = query,
+                onValueChange = onQueryChange,
+                placeholder = stringResource(R.string.home_search_hint),
+                modifier = Modifier.weight(1f),
+            )
+            CircleIconButton(Icons.Filled.Directions, stringResource(R.string.home_plan_trip), onPlanTrip, tint = colors.accent)
         }
         // "Take me home" in one tap; set them in the trip planner's search.
         val shortcuts = listOfNotNull(
             saved.home?.let { Triple(Icons.Filled.Home, R.string.home_go_home, it) },
             saved.work?.let { Triple(Icons.Filled.Work, R.string.home_go_work, it) },
         )
-        if (shortcuts.isNotEmpty()) {
-            Hairline()
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (shortcuts.isNotEmpty() && query.isBlank()) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 for ((icon, label, place) in shortcuts) {
                     Row(
                         Modifier
+                            .heightIn(min = 44.dp)
                             .clip(CircleShape)
                             .background(colors.accentSoft)
                             .clickable(role = Role.Button) { onPlanTo(place.name, place.location) }
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(icon, contentDescription = null, tint = colors.accent, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(label), style = MaterialTheme.typography.labelLarge, color = colors.accent)
+                        Icon(icon, contentDescription = null, tint = colors.onAccentSoft, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(label), style = MaterialTheme.typography.labelLarge, color = colors.onAccentSoft)
                     }
                 }
             }
@@ -385,6 +423,7 @@ private fun WhereTo(onClick: () -> Unit, saved: SavedPlaces, onPlanTo: (String, 
     }
 }
 
+/** Date line and a time-of-day greeting in İzmir time. */
 @Composable
 private fun Greeting() {
     val now by rememberNow()
@@ -524,19 +563,20 @@ private fun EditFavouritesPanel(
     label: @Composable RowScope.(FavouriteEntry) -> Unit,
 ) {
     val colors = Calm.colors
+    val haptics = LocalHaptics.current
     Panel(Modifier.fillMaxWidth(), padding = PaddingValues(vertical = 4.dp)) {
         items.forEachIndexed { index, item ->
             if (index > 0) Hairline()
             val code = item.item
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) { label(item) }
-                IconButton(onClick = { onMove(code, -1) }, enabled = index > 0) {
+                IconButton(onClick = { haptics.tick(); onMove(code, -1) }, enabled = index > 0) {
                     Icon(Icons.Filled.KeyboardArrowUp, stringResource(R.string.home_favourite_move_up), tint = if (index > 0) colors.accent else colors.hairline)
                 }
-                IconButton(onClick = { onMove(code, 1) }, enabled = index < items.lastIndex) {
+                IconButton(onClick = { haptics.tick(); onMove(code, 1) }, enabled = index < items.lastIndex) {
                     Icon(Icons.Filled.KeyboardArrowDown, stringResource(R.string.home_favourite_move_down), tint = if (index < items.lastIndex) colors.accent else colors.hairline)
                 }
-                IconButton(onClick = { onRemove(code) }) {
+                IconButton(onClick = { haptics.toggle(false); onRemove(code) }) {
                     Icon(Icons.Filled.Close, stringResource(R.string.home_favourite_remove), tint = colors.textSecondary)
                 }
             }
@@ -587,7 +627,7 @@ private fun LazyListScope.nearbySection(nearby: NearbyState, onRefresh: () -> Un
                     var showAll by rememberSaveable { mutableStateOf(false) }
                     val shown = if (showAll) nearby.stops else nearby.stops.take(NEARBY_FIRST)
                     val hidden = nearby.stops.size - NEARBY_FIRST
-                    Panel(Modifier.fillMaxWidth().animateContentSize(), padding = PaddingValues(vertical = 4.dp)) {
+                    Panel(Modifier.fillMaxWidth().animateContentSize(bouncySpring()), padding = PaddingValues(vertical = 4.dp)) {
                         shown.forEachIndexed { index, item ->
                             if (index > 0) Hairline()
                             CalmRow(onClick = { onOpenStop(item.stop.code) }) {

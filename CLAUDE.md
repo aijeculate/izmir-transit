@@ -248,6 +248,24 @@ Everything under "Live API" was tested against the real servers on 19 Oct 2026 a
 - **Same-name stops across the road** (user report): the shape fallback took every stop within 25 m of a direction's shape, so on two-way streets both sides of a stop ("Ahmetli" 13846/13847, 30 m apart) landed in one direction: 146 pairs on lines such as 27, 179, 259. The side-of-road test couldn't split them (the shape is the road's centre line; half the pairs came out on the same side). `EshotImporter.dropOppositeTwins` now keeps one of two consecutive same-name stops within 70 m: the one whose GTFS travel heading (`travelHeadings`, bearing from the stop before to the stop after on every GTFS route calling there, 11.2k of 12k stops) matches the direction within 60°, else the right-hand one; ties and pairs within 100 m of a terminus keep both. On the 13 Nov DB this decides 119 of 146 pairs by heading. GTFS-ordered directions are untouched: there ESHOT itself lists both, e.g. line 465's "Ali Rıza Efendi İlkokulu" and "Hoca", 37 m apart.
 - **CI data downloads keep going when one source fails** (`DownloadData.kt`): izban.com.tr started timing out from GitHub Actions in December, which failed the Website runs from 7 Dec and the 17 Dec release. Each rail feed, the İZBAN timetable and the ferries now fall back to the copy restored from an earlier week's cache (`restore-keys: transit-data-`); only a source with no copy at all fails the run.
 
+**Added 22 Dec 2026 — fixes and motion (user's list after a design review; a full redesign was mocked up and dropped):**
+
+- **Live data survives a screen change:** `LiveCache` (in `LivePolling.kt`) keeps the last good snapshot per stop (2 min) and per line (45 s); `pollLive(initial = …)` starts from it and waits until it is due before asking again. `LiveBusRepository` is a `@Singleton` for this.
+- **Every favourite bus stop is live** (the sixth used to load forever). Up to five refresh every 15 s; each one more adds 3 s, so the total request rate stays the same.
+- **Bus frame rate follows what can be seen** (`BusMotion.frameDelayMillis`): time for the fastest bus to cross half a pixel, 16–250 ms. 60 fps at street level, a few a second over the city. `Vehicles` and `FlowingChevrons` run in `repeatOnLifecycle(STARTED)`, so nothing runs in the background; chevrons off screen aren't drawn.
+- **A tap on a bus or a chevron opens the stop under it** (within 32 dp): Google gives a tap to the topmost marker, so they used to swallow it.
+- **Close up (zoom ≥ 16.2) the selected line's stops stand beside the road** on a short stem, right of travel (`rememberSideBadge`, `kerbSides`), so a bus never covers them.
+- **Map screen:** no card on the overview; one row of buttons above the card (search, fullscreen, layers, my location); with a line open, search folds into its button; notices and connections share a row. **Search at the bottom is now the default** (a stored choice is kept). The map's content padding is the same with and without a line (changing it moves the map); a fitted line gets `fitExtraBottom` instead.
+- **Home has one search box** for lines, stops and places: "Directions to “x”" opens the planner with x typed (`plan?name=x` without coordinates).
+- **Motion is short** (`MotionTokens`: 120 ms and 200 ms). Screens have their own quick transitions (Navigation's default is a 700 ms fade); maps only fade. Buttons give when pressed (`rememberPressMotion`), the heart jumps, the segmented control slides. All off with "Remove animations".
+- **Haptics** (`Haptics`, `LocalHaptics`): only when something is switched, saved or picked; never for opening screens. Follows the phone's touch-feedback setting and Settings → Dokunma titreşimi.
+- **AMOLED:** the selected segment was darker than its track; dark themes now use white at 20 %.
+- Kept on purpose (user): arrivals sorted by stops remaining, blue/orange as the direction colours, stops drawn over buses.
+- The web version has the same frame pacing, remembered arrivals and live favourites.
+- **Old Play services crashed the map** (`NoClassDefFoundError: org.apache.http.ProtocolVersion`): the manifest now names `org.apache.http.legacy` as an optional library.
+- Checked before release on a virtual phone in GitHub Actions (screenshots, live 304 buses, tapping a stop under a bus); vibration and the 60 fps feel need a real phone.
+- **Trial branches:** pushing `try/…` runs the unit tests without releasing.
+
 | Module | What it holds |
 | --- | --- |
 | `:core:model` | Plain JVM. Domain types (`Line`, `Stop`, `LiveBus`, `LiveSnapshot`, …) and geo helpers: `MeasuredPolyline`, `PolylineCodec`, Douglas–Peucker simplification. |

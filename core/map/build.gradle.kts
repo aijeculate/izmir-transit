@@ -11,6 +11,7 @@ dependencies {
     api(projects.core.model)
     implementation(projects.core.data)
     implementation(projects.core.ui)
+    implementation(libs.androidx.lifecycle.runtime.compose)
     api(libs.maps.compose)
     api(libs.play.services.maps)
     implementation(libs.compose.material.icons.extended)

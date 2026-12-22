@@ -1,6 +1,7 @@
 package com.aijec.izmirtransit.core.data.live
 
 import com.aijec.izmirtransit.core.model.LiveError
+import com.aijec.izmirtransit.core.model.LiveSnapshot
 import com.aijec.izmirtransit.core.model.LiveStatus
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.take
@@ -90,5 +91,38 @@ class PacingAndPollingTest {
     @Test
     fun `backoff doubles and caps at one minute`() {
         assertEquals(listOf(2, 4, 8, 16, 32, 60, 60), (1..7).map { backoff(it).inWholeSeconds.toInt() })
+    }
+
+    @Test
+    fun `a remembered snapshot shows at once and is refreshed when due`() = runTest {
+        val clock = Clock.fixed(Instant.parse("2026-10-20T09:00:00Z"), ZoneOffset.UTC)
+        val remembered = LiveSnapshot(listOf(1), LiveStatus.FRESH, lastUpdated = clock.instant().minusSeconds(5))
+        val fetchTimes = mutableListOf<Long>()
+        val snapshots = pollLive(15.seconds, clock, initial = remembered) {
+            fetchTimes += currentTime
+            FetchResult.Success(listOf(2))
+        }.take(2).toList()
+
+        assertEquals(listOf(listOf(1), listOf(2)), snapshots.map { it.data })
+        assertEquals(listOf(LiveStatus.FRESH, LiveStatus.FRESH), snapshots.map { it.status })
+        // Five seconds old already, so the first request waits the other ten.
+        assertEquals(listOf(10_000L), fetchTimes)
+    }
+
+    @Test
+    fun `the cache forgets old snapshots and never keeps failed ones`() {
+        var now = Instant.parse("2026-10-20T09:00:00Z")
+        val clock = object : Clock() {
+            override fun instant() = now
+            override fun getZone() = ZoneOffset.UTC
+            override fun withZone(zone: java.time.ZoneId?) = this
+        }
+        val cache = LiveCache<List<Int>>(clock, 60.seconds)
+        cache["1"] = LiveSnapshot(listOf(1), LiveStatus.FRESH, lastUpdated = now)
+        cache["1"] = LiveSnapshot(listOf(9), LiveStatus.STALE, lastUpdated = now, lastError = LiveError.NETWORK)
+        assertEquals(listOf(1), cache["1"]?.data)
+        assertEquals(null, cache["2"])
+        now = now.plusSeconds(61)
+        assertEquals(null, cache["1"])
     }
 }

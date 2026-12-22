@@ -5,6 +5,7 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
@@ -98,7 +99,10 @@ import com.aijec.izmirtransit.core.ui.Dot
 import com.aijec.izmirtransit.core.ui.Hairline
 import com.aijec.izmirtransit.core.ui.LineBadge
 import com.aijec.izmirtransit.core.ui.Panel
+import com.aijec.izmirtransit.core.ui.MotionTokens
 import com.aijec.izmirtransit.core.ui.PillSearchField
+import com.aijec.izmirtransit.core.ui.SettleEasing
+import com.aijec.izmirtransit.core.ui.bouncySpring
 import com.aijec.izmirtransit.core.ui.SegmentedControl
 import com.aijec.izmirtransit.core.ui.TransitColors
 import com.aijec.izmirtransit.core.ui.stopKindLabel
@@ -203,8 +207,8 @@ fun PlannerScreen(
         )
         AnimatedVisibility(
             visible = !panelsHidden,
-            enter = fadeIn() + slideInVertically { -it / 2 },
-            exit = fadeOut() + slideOutVertically { -it / 2 },
+            enter = fadeIn(tween(MotionTokens.QUICK)) + slideInVertically(tween(MotionTokens.STANDARD, easing = SettleEasing)) { -it / 2 },
+            exit = fadeOut(tween(MotionTokens.QUICK)) + slideOutVertically(tween(MotionTokens.STANDARD, easing = SettleEasing)) { -it / 2 },
             modifier = Modifier.align(Alignment.TopCenter),
         ) {
             Column(
@@ -222,8 +226,8 @@ fun PlannerScreen(
         // With the panels away, a back button stays so the planner can still be left.
         AnimatedVisibility(
             visible = panelsHidden,
-            enter = fadeIn(),
-            exit = fadeOut(),
+            enter = fadeIn(tween(MotionTokens.QUICK)),
+            exit = fadeOut(tween(MotionTokens.QUICK)),
             modifier = Modifier
                 .align(Alignment.TopStart)
                 .windowInsetsPadding(WindowInsets.statusBars)
@@ -242,8 +246,8 @@ fun PlannerScreen(
                 if (tracking) TrackingBanner(onStopTrip)
                 AnimatedVisibility(
                     visible = !panelsHidden,
-                    enter = fadeIn() + slideInVertically { it / 2 },
-                    exit = fadeOut() + slideOutVertically { it / 2 },
+                    enter = fadeIn(tween(MotionTokens.QUICK)) + slideInVertically(tween(MotionTokens.STANDARD, easing = SettleEasing)) { it / 2 },
+                    exit = fadeOut(tween(MotionTokens.QUICK)) + slideOutVertically(tween(MotionTokens.STANDARD, easing = SettleEasing)) { it / 2 },
                 ) {
                     ResultsPanel(
                         state, onTime, onSelect, onAskLocation, if (tracking) null else onStartTrip,
@@ -252,8 +256,8 @@ fun PlannerScreen(
                 }
                 AnimatedVisibility(
                     visible = panelsHidden,
-                    enter = fadeIn() + slideInVertically { it / 2 },
-                    exit = fadeOut() + slideOutVertically { it / 2 },
+                    enter = fadeIn(tween(MotionTokens.QUICK)) + slideInVertically(tween(MotionTokens.STANDARD, easing = SettleEasing)) { it / 2 },
+                    exit = fadeOut(tween(MotionTokens.QUICK)) + slideOutVertically(tween(MotionTokens.STANDARD, easing = SettleEasing)) { it / 2 },
                 ) {
                     CollapsedBar(journey, onShow = { panelsHidden = false })
                 }
@@ -520,7 +524,7 @@ private fun ResultsPanel(
             onConfirm = { time -> picking = null; onTime(mode, time) },
         )
     }
-    Panel(Modifier.fillMaxWidth().animateContentSize(), glass = true, padding = PaddingValues(top = 0.dp, bottom = 10.dp)) {
+    Panel(Modifier.fillMaxWidth().animateContentSize(bouncySpring()), glass = true, padding = PaddingValues(top = 0.dp, bottom = 10.dp)) {
         PanelHandle(onHide)
         SegmentedControl(
             options = TimeMode.entries,

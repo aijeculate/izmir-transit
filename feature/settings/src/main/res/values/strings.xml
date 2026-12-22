@@ -13,6 +13,8 @@
     <string name="settings_accent_coral">Mercan</string>
     <string name="settings_accent_graphite">Grafit</string>
     <string name="settings_map">Harita</string>
+    <string name="settings_haptics">Dokunma titreşimi</string>
+    <string name="settings_haptics_hint">Favori ekleyince, yön değiştirince ve alarm kurunca hafif titreşim.</string>
     <string name="settings_search_bottom">Arama çubuğu altta</string>
     <string name="settings_search_bottom_hint">Tek elle kullanım için arama alanını haritanın altına taşır.</string>
     <string name="settings_about">Hakkında</string>

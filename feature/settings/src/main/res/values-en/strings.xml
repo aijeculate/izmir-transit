@@ -12,6 +12,8 @@
     <string name="settings_accent_coral">Coral</string>
     <string name="settings_accent_graphite">Graphite</string>
     <string name="settings_map">Map</string>
+    <string name="settings_haptics">Touch vibration</string>
+    <string name="settings_haptics_hint">A light vibration when you add a favourite, switch direction or set an alert.</string>
     <string name="settings_search_bottom">Search bar at the bottom</string>
     <string name="settings_search_bottom_hint">Moves the map search to the bottom, for one-handed use.</string>
     <string name="settings_about">About</string>

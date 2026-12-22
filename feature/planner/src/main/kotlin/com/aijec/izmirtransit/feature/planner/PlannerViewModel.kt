@@ -128,7 +128,10 @@ class PlannerViewModel @Inject constructor(
         if (lat != null && lon != null) {
             _state.update { it.copy(to = Endpoint(savedState.get<String>(ARG_NAME).orEmpty(), LatLng(lat, lon))) }
         } else {
-            _state.update { it.copy(editing = Field.TO) }
+            // Home's search passes on what was typed there, without a place chosen yet.
+            val typed = savedState.get<String>(ARG_NAME).orEmpty()
+            _state.update { it.copy(editing = Field.TO, query = typed) }
+            query.value = typed
         }
         if (location.hasPermission()) useMyLocation() else _state.update { it.copy(message = PlannerMessage.LOCATION_PERMISSION) }
         viewModelScope.launch {

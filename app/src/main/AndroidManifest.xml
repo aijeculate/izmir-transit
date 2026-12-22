@@ -19,6 +19,9 @@
         android:supportsRtl="false"
         android:localeConfig="@xml/locales_config"
         android:theme="@style/Theme.IzmirTransit">
+        <!-- Google's map crashes without this where Play services are old (before their 2024 map renderer). -->
+        <uses-library android:name="org.apache.http.legacy" android:required="false" />
+
         <!-- Lets release builds be profiled (simpleperf, Android Studio) without being debuggable. -->
         <profileable android:shell="true" />
         <!-- Google Maps; the key comes from local.properties (MAPS_API_KEY). -->

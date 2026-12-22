@@ -12,8 +12,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -169,6 +171,7 @@ fun IzmirTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
     accentTheme: AccentTheme = AccentTheme.OCEAN,
     style: UiStyle = UiStyle.CALM,
+    haptics: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val darkTheme = when (themeMode) {
@@ -219,7 +222,14 @@ fun IzmirTheme(
             outline = calm.hairline, outlineVariant = calm.hairline,
         )
     }
-    CompositionLocalProvider(LocalCalmColors provides calm, LocalUiStyle provides style, LocalAmoled provides amoled) {
+    val view = LocalView.current
+    val touchFeedback = remember(view, haptics) { Haptics(view, haptics) }
+    CompositionLocalProvider(
+        LocalCalmColors provides calm,
+        LocalUiStyle provides style,
+        LocalAmoled provides amoled,
+        LocalHaptics provides touchFeedback,
+    ) {
         MaterialTheme(
             colorScheme = scheme,
             typography = CalmTypography,

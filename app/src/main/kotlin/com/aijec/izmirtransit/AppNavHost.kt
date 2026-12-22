@@ -7,10 +7,14 @@ import com.aijec.izmirtransit.core.ui.style
 import com.aijec.izmirtransit.core.ui.glassBackdrop
 import com.aijec.izmirtransit.core.model.UiStyle
 import android.net.Uri
+import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -29,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -39,6 +44,8 @@ import androidx.navigation.navArgument
 import com.aijec.izmirtransit.core.ui.Calm
 import com.aijec.izmirtransit.core.ui.FloatingTab
 import com.aijec.izmirtransit.core.ui.FloatingTabBar
+import com.aijec.izmirtransit.core.ui.MotionTokens
+import com.aijec.izmirtransit.core.ui.SettleEasing
 import com.aijec.izmirtransit.feature.home.HomeRoute
 import com.aijec.izmirtransit.feature.linemap.LineMapRoute
 import com.aijec.izmirtransit.core.map.PlanDestination
@@ -75,6 +82,9 @@ private fun lineDestination(code: String, fromStop: String? = null, toward: Stri
     val query = listOfNotNull(fromStop?.let { "stop=${Uri.encode(it)}" }, toward?.let { "toward=${Uri.encode(it)}" })
     return "line/${Uri.encode(code)}" + if (query.isEmpty()) "" else query.joinToString("&", prefix = "?")
 }
+/** Opens the trip planner's search with [query] already typed. */
+private fun planSearchDestination(query: String) = "plan?${PlannerViewModel.ARG_NAME}=${Uri.encode(query)}"
+
 private fun stopDestination(code: String) = "stop/${Uri.encode(code)}"
 /** [direction]: the direction the line map was showing, so the timetable opens on it. */
 private fun timetableDestination(code: String, stop: String? = null, direction: Direction? = null): String {
@@ -109,7 +119,23 @@ fun AppNavHost(openStop: String? = null, onOpenStopHandled: () -> Unit = {}) {
 
     val glass = Calm.style == UiStyle.LIQUID_GLASS
     Box(Modifier.fillMaxSize().then(if (glass) Modifier.glassBackdrop() else Modifier.background(Calm.colors.canvas))) {
-        NavHost(navController = nav, startDestination = HOME_ROUTE, modifier = Modifier.fillMaxSize()) {
+        NavHost(
+            navController = nav,
+            startDestination = HOME_ROUTE,
+            modifier = Modifier.fillMaxSize(),
+            // Quick: a pushed screen eases in from the right, Back sends it the same way. Tabs and
+            // maps only fade; Google's map is its own surface and doesn't slide cleanly.
+            enterTransition = {
+                if (fadesOnly()) fadeIn(tween(MotionTokens.QUICK))
+                else fadeIn(tween(MotionTokens.QUICK)) + slideInHorizontally(tween(MotionTokens.STANDARD, easing = SettleEasing)) { it / 10 }
+            },
+            exitTransition = { fadeOut(tween(MotionTokens.QUICK)) },
+            popEnterTransition = { fadeIn(tween(MotionTokens.QUICK)) },
+            popExitTransition = {
+                if (fadesOnly()) fadeOut(tween(MotionTokens.QUICK))
+                else fadeOut(tween(MotionTokens.QUICK)) + slideOutHorizontally(tween(MotionTokens.STANDARD, easing = SettleEasing)) { it / 10 }
+            },
+        ) {
             composable(HOME_ROUTE) {
                 HomeRoute(
                     onOpenStop = { nav.navigate(stopDestination(it)) },
@@ -117,6 +143,7 @@ fun AppNavHost(openStop: String? = null, onOpenStopHandled: () -> Unit = {}) {
                     onOpenSettings = { nav.navigate(SETTINGS_ROUTE) },
                     onPlanTrip = { nav.navigate(planDestination(null)) },
                     onPlanTo = { name, location -> nav.navigate(planDestination(PlanDestination(name, location))) },
+                    onSearchPlace = { nav.navigate(planSearchDestination(it)) },
                     onShowOnMap = { nav.openMapTab() },
                 )
             }
@@ -202,8 +229,8 @@ fun AppNavHost(openStop: String? = null, onOpenStopHandled: () -> Unit = {}) {
 
         AnimatedVisibility(
             visible = showTabs,
-            enter = fadeIn() + slideInVertically { it / 2 },
-            exit = fadeOut() + slideOutVertically { it / 2 },
+            enter = fadeIn(tween(MotionTokens.QUICK)) + slideInVertically(tween(MotionTokens.STANDARD, easing = SettleEasing)) { it / 2 },
+            exit = fadeOut(tween(MotionTokens.QUICK)) + slideOutVertically(tween(MotionTokens.STANDARD, easing = SettleEasing)) { it / 2 },
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .windowInsetsPadding(WindowInsets.navigationBars)
@@ -221,6 +248,12 @@ fun AppNavHost(openStop: String? = null, onOpenStopHandled: () -> Unit = {}) {
             )
         }
     }
+}
+
+/** Between the tabs, and to or from any screen that is a map. */
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.fadesOnly(): Boolean {
+    val maps = setOf(MAP_ROUTE, LINE_ROUTE, PLAN_ROUTE)
+    return initialState.destination.route in maps || targetState.destination.route in maps
 }
 
 /** Back to the Map tab itself: drop anything stacked on top, keeping one copy. */

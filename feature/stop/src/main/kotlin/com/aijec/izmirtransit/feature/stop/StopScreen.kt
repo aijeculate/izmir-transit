@@ -2,6 +2,7 @@ package com.aijec.izmirtransit.feature.stop
 
 import androidx.compose.material.icons.filled.Map
 import com.aijec.izmirtransit.core.data.repository.NearbyStop
+import com.aijec.izmirtransit.core.ui.LocalHaptics
 import com.aijec.izmirtransit.core.ui.ModeIcon
 import android.Manifest
 import android.content.Intent
@@ -105,6 +106,7 @@ fun StopRoute(
     val isFavourite by viewModel.isFavourite.collectAsStateWithLifecycle()
     val activeAlert by viewModel.activeAlert.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val haptics = LocalHaptics.current
 
     // Choosing a bell opens the threshold sheet. Notification permission is asked for only
     // then; if Android won't show its dialog any more, offer the app's notification settings.
@@ -171,11 +173,19 @@ fun StopRoute(
         onOpenStop = onOpenStop,
         onShowOnMap = { viewModel.showOnMap(); onShowOnMap() },
         alertBusId = activeAlert?.takeIf { it.stopCode == state.stopCode }?.busId,
-        onBell = { bus -> if (activeAlert?.busId == bus.busId) viewModel.stopAlert() else choosing = bus },
+        onBell = { bus ->
+            if (activeAlert?.busId == bus.busId) {
+                haptics.toggle(false)
+                viewModel.stopAlert()
+            } else {
+                choosing = bus
+            }
+        },
     )
     choosing?.let { bus ->
         AlertSheet(bus, onDismiss = { choosing = null }, onChoose = { atStops ->
             choosing = null
+            haptics.confirm()
             start(bus, atStops)
         })
     }

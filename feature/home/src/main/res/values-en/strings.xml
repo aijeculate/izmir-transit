@@ -30,7 +30,6 @@
     <string name="home_greeting_night">Good night</string>
     <string name="home_settings">Settings</string>
     <string name="home_departures_none">No more departures today</string>
-    <string name="home_where_to">Where do you want to go?</string>
     <string name="home_show_on_map">Show on map</string>
     <string name="home_favourites_edit">Edit</string>
     <string name="home_favourites_done">Done</string>
@@ -44,7 +43,9 @@
         <item quantity="one">Show %1$d more stop</item>
         <item quantity="other">Show %1$d more stops</item>
     </plurals>
-    <string name="home_search_hint">Search lines or stops</string>
+    <string name="home_search_hint">Search lines, stops or places</string>
+    <string name="home_search_place">Directions to “%1$s”</string>
+    <string name="home_plan_trip">Plan a trip</string>
     <string name="home_search_lines">Lines</string>
     <string name="home_search_stops">Stops</string>
     <string name="home_search_no_results">No results</string>

@@ -43,6 +43,7 @@ import java.time.Clock
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import kotlin.time.Duration.Companion.seconds
 
 data class FavouriteStop(val stop: Stop, val lines: List<Line>)
 
@@ -163,11 +164,11 @@ class HomeViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FavouritesState())
 
     /**
-     * Live arrivals for the first few favourite stops, keyed by stop code. Each one polls
-     * through the shared 1 req/s pacer, so the number is capped to keep updates timely.
+     * Live arrivals for every favourite bus stop, keyed by stop code. They share the 1 req/s
+     * pacer, so with many favourites each is asked less often rather than some never loading.
      */
     val arrivals: StateFlow<Map<String, LiveSnapshot<List<ApproachingBus>>>> = favourites
-        .map { state -> state.stops.map { it.stop.code }.filter(::isBusCode).take(MAX_LIVE_STOPS) }
+        .map { state -> state.stops.map { it.stop.code }.filter(::isBusCode) }
         .distinctUntilChanged()
         .flatMapLatest { codes -> arrivalsFor(codes) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
@@ -191,8 +192,13 @@ class HomeViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     private fun arrivalsFor(codes: List<String>): Flow<Map<String, LiveSnapshot<List<ApproachingBus>>>> =
-        if (codes.isEmpty()) flowOf(emptyMap())
-        else combine(codes.distinct().map { code -> live.observeStop(code).map { code to it } }) { it.toMap() }
+        if (codes.isEmpty()) {
+            flowOf(emptyMap())
+        } else {
+            val distinct = codes.distinct()
+            val interval = maxOf(LiveBusRepository.DEFAULT_INTERVAL, INTERVAL_PER_LIVE_STOP * distinct.size)
+            combine(distinct.map { code -> live.observeStop(code, interval).map { code to it } }) { it.toMap() }
+        }
 
     private val _nearby = MutableStateFlow<NearbyState>(NearbyState.Idle)
     val nearby: StateFlow<NearbyState> = _nearby.asStateFlow()
@@ -223,7 +229,8 @@ class HomeViewModel @Inject constructor(
     }
 
     private companion object {
-        const val MAX_LIVE_STOPS = 5
+        /** Up to five favourites refresh every 15 s; each one more adds 3 s, so the total load stays the same. */
+        val INTERVAL_PER_LIVE_STOP = 3.seconds
         const val NEARBY_RADIUS_METERS = 750.0
         const val NEARBY_LIMIT = 12
     }

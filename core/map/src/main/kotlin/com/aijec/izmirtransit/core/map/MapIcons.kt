@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -48,18 +49,51 @@ fun glyphFor(mode: TransitMode): ImageVector = modeGlyph(mode)
 @OptIn(MapsComposeExperimentalApi::class)
 @Composable
 internal fun rememberFilledBadge(mode: TransitMode, color: Color, size: Dp = 24.dp): BitmapDescriptor =
-    rememberComposeBitmapDescriptor(mode, color, size) {
-        Box(
-            Modifier
-                .size(size)
-                .clip(RoundedCornerShape(size / 3.5f))
-                .background(Color.White)
-                .padding(1.5.dp)
-                .clip(RoundedCornerShape(size / 4f))
-                .background(color),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(glyphFor(mode), contentDescription = null, tint = Color.White, modifier = Modifier.size(size * 0.62f))
+    rememberComposeBitmapDescriptor(mode, color, size) { FilledBadge(mode, color, size) }
+
+@Composable
+private fun FilledBadge(mode: TransitMode, color: Color, size: Dp, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .size(size)
+            .clip(RoundedCornerShape(size / 3.5f))
+            .background(Color.White)
+            .padding(1.5.dp)
+            .clip(RoundedCornerShape(size / 4f))
+            .background(color),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(glyphFor(mode), contentDescription = null, tint = Color.White, modifier = Modifier.size(size * 0.62f))
+    }
+}
+
+/** The eight ways a [rememberSideBadge] can point, clockwise from north in 45 degree steps. */
+internal const val SIDE_STEPS = 8
+
+/** The [rememberSideBadge] step nearest to [degrees] clockwise from north. */
+internal fun sideStep(degrees: Double): Int = Math.floorMod(Math.round(degrees / 45.0).toInt(), SIDE_STEPS)
+
+/**
+ * A stop close up: a dot on the road and its badge standing beside it on a short stem, so a
+ * bus at the stop never covers the badge. [step] is the side it stands on ([sideStep]). The
+ * marker is anchored at its centre, the dot.
+ */
+@OptIn(MapsComposeExperimentalApi::class)
+@Composable
+internal fun rememberSideBadge(mode: TransitMode, color: Color, step: Int, size: Dp = 26.dp, reach: Dp = 28.dp): BitmapDescriptor =
+    rememberComposeBitmapDescriptor("side", mode, color, step, size) {
+        val angle = Math.toRadians(step * 45.0)
+        val dx = reach * kotlin.math.sin(angle).toFloat()
+        val dy = -reach * kotlin.math.cos(angle).toFloat()
+        Box(Modifier.size(reach * 2 + size), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.size(reach * 2 + size)) {
+                val badge = center + Offset(dx.toPx(), dy.toPx())
+                drawLine(color, center, badge, strokeWidth = 5.dp.toPx(), cap = StrokeCap.Round)
+                drawLine(Color.White, center, badge, strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
+                drawCircle(color, radius = 5.5.dp.toPx())
+                drawCircle(Color.White, radius = 3.5.dp.toPx())
+            }
+            FilledBadge(mode, color, size, Modifier.offset(dx, dy))
         }
     }
 

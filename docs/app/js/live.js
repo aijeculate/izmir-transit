@@ -205,6 +205,24 @@ export class BusMotion {
     return bearing(t.route.pointAt(along - HEADING_SPAN), t.route.pointAt(along + HEADING_SPAN));
   }
 
+  /** How long the next frame can wait without motion looking stepped (port of frameDelayMillis). */
+  frameDelay(now, pixelsPerMeter) {
+    let fastest = 0;
+    const glide = (meters) => (2 * meters) / (CORRECTION / 1000);
+    for (const t of this.tracks.values()) {
+      let speed = 0;
+      if (t.free) {
+        if (now - t.changedAt < CORRECTION) speed = glide(distance(t.from, t.to));
+      } else {
+        if (now - t.lastAt < MAX_EXTRAPOLATION) speed = (t.speed ?? 0) * SPEED_FACTOR;
+        if (now - t.correctionAt < CORRECTION) speed += glide(Math.abs(t.lastAlong - t.correctionFrom));
+      }
+      fastest = Math.max(fastest, speed);
+    }
+    const pixels = fastest * pixelsPerMeter;
+    return pixels <= 0 ? 250 : Math.min(250, Math.max(16, 500 / pixels));
+  }
+
   drawn(now) {
     const out = [];
     for (const [id, t] of this.tracks) out.push({ id, direction: t.direction, position: this.position(t, now), heading: this.heading(t, now) });

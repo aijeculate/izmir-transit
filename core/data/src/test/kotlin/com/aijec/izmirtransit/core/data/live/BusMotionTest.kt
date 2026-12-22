@@ -95,4 +95,24 @@ class BusMotionTest {
         motion.update(listOf(LiveBus(2, "5", Direction.OUTBOUND, north)), routes, 20_000)
         assertEquals(0.0, assertNotNull(motion.drawnAt(25_000)[2]?.heading), 1.0)
     }
+
+    @Test
+    fun `the map redraws as often as the buses visibly move`() {
+        motion.update(listOf(bus(1000.0)), routes, 0)
+        assertEquals(250, motion.frameDelayMillis(5_000, pixelsPerMeter = 6.0)) // no speed yet: standing still
+        motion.update(listOf(bus(1150.0)), routes, 15_000) // 10 m/s
+        assertEquals(16, motion.frameDelayMillis(20_000, pixelsPerMeter = 6.0)) // street level: 60 fps
+        assertEquals(50, motion.frameDelayMillis(20_000, pixelsPerMeter = 1.0)) // a district: 10 px/s
+        assertEquals(250, motion.frameDelayMillis(20_000, pixelsPerMeter = 0.1)) // the whole city: 1 px/s
+        // Past the extrapolation cap it stands still again.
+        assertEquals(250, motion.frameDelayMillis(15_000 + 60_000, pixelsPerMeter = 6.0))
+    }
+
+    @Test
+    fun `a correction glide is drawn smoothly even zoomed out`() {
+        motion.update(listOf(bus(1000.0)), routes, 0)
+        motion.update(listOf(bus(1150.0)), routes, 15_000)
+        motion.update(listOf(bus(1800.0)), routes, 60_000) // 200 m past the prediction
+        assertTrue(motion.frameDelayMillis(60_100, pixelsPerMeter = 1.0) < 50)
+    }
 }
