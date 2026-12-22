@@ -4,7 +4,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -48,7 +47,7 @@ fun glyphFor(mode: TransitMode): ImageVector = modeGlyph(mode)
 /** A filled badge: the stops of the selected line, and boarding points of a plan. */
 @OptIn(MapsComposeExperimentalApi::class)
 @Composable
-internal fun rememberFilledBadge(mode: TransitMode, color: Color, size: Dp = 24.dp): BitmapDescriptor =
+internal fun rememberFilledBadge(mode: TransitMode, color: Color, size: Dp = BADGE_SIZE): BitmapDescriptor =
     rememberComposeBitmapDescriptor(mode, color, size) { FilledBadge(mode, color, size) }
 
 @Composable
@@ -67,33 +66,35 @@ private fun FilledBadge(mode: TransitMode, color: Color, size: Dp, modifier: Mod
     }
 }
 
-/** The eight ways a [rememberSideBadge] can point, clockwise from north in 45 degree steps. */
-internal const val SIDE_STEPS = 8
-
-/** The [rememberSideBadge] step nearest to [degrees] clockwise from north. */
-internal fun sideStep(degrees: Double): Int = Math.floorMod(Math.round(degrees / 45.0).toInt(), SIDE_STEPS)
+/** How far a stop's badge steps away from its dot on the road, close up. */
+internal val KERB_REACH = 28.dp
+internal val BADGE_SIZE = 24.dp
 
 /**
- * A stop close up: a dot on the road and its badge standing beside it on a short stem, so a
- * bus at the stop never covers the badge. [step] is the side it stands on ([sideStep]). The
- * marker is anchored at its centre, the dot.
+ * [rememberFilledBadge] with clear space around it, so the marker's anchor (which must stay
+ * inside the image) can slide the badge up to [KERB_REACH] away from its place.
  */
 @OptIn(MapsComposeExperimentalApi::class)
 @Composable
-internal fun rememberSideBadge(mode: TransitMode, color: Color, step: Int, size: Dp = 26.dp, reach: Dp = 28.dp): BitmapDescriptor =
-    rememberComposeBitmapDescriptor("side", mode, color, step, size) {
-        val angle = Math.toRadians(step * 45.0)
-        val dx = reach * kotlin.math.sin(angle).toFloat()
-        val dy = -reach * kotlin.math.cos(angle).toFloat()
-        Box(Modifier.size(reach * 2 + size), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.size(reach * 2 + size)) {
-                val badge = center + Offset(dx.toPx(), dy.toPx())
-                drawLine(color, center, badge, strokeWidth = 5.dp.toPx(), cap = StrokeCap.Round)
-                drawLine(Color.White, center, badge, strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
-                drawCircle(color, radius = 5.5.dp.toPx())
-                drawCircle(Color.White, radius = 3.5.dp.toPx())
-            }
-            FilledBadge(mode, color, size, Modifier.offset(dx, dy))
+internal fun rememberRoomyBadge(mode: TransitMode, color: Color): BitmapDescriptor =
+    rememberComposeBitmapDescriptor("roomy", mode, color) {
+        Box(Modifier.size(KERB_REACH * 2 + BADGE_SIZE), contentAlignment = Alignment.Center) { FilledBadge(mode, color, BADGE_SIZE) }
+    }
+
+/**
+ * The dot a stop leaves on the road when its badge steps aside, and the stem between them.
+ * Drawn pointing north; the marker's rotation turns it to the badge.
+ */
+@OptIn(MapsComposeExperimentalApi::class)
+@Composable
+internal fun rememberKerbStem(color: Color): BitmapDescriptor =
+    rememberComposeBitmapDescriptor("stem", color) {
+        Canvas(Modifier.size(KERB_REACH * 2)) {
+            val badge = center - Offset(0f, KERB_REACH.toPx())
+            drawLine(color, center, badge, strokeWidth = 5.dp.toPx(), cap = StrokeCap.Round)
+            drawLine(Color.White, center, badge, strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
+            drawCircle(color, radius = 5.5.dp.toPx())
+            drawCircle(Color.White, radius = 3.5.dp.toPx())
         }
     }
 

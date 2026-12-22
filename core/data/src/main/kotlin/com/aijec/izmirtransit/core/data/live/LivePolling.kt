@@ -55,6 +55,7 @@ fun <T> pollLive(
                     snapshot = snapshot.copy(
                         status = if (snapshot.data == null) LiveStatus.UNAVAILABLE else LiveStatus.STALE,
                         lastError = result.error,
+                        lastErrorDetail = result.detail,
                     )
                 }
                 if (result.retryable) backoff(failures) else MAX_BACKOFF

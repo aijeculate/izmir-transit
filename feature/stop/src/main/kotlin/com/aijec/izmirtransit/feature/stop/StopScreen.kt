@@ -441,8 +441,8 @@ private fun ArrivalsPanel(
         val status = when (arrivals.status) {
             LiveStatus.LOADING -> stringResource(R.string.stop_live_loading)
             LiveStatus.FRESH -> if (buses.isEmpty()) stringResource(R.string.stop_live_none) else stringResource(R.string.stop_live_updated, age)
-            LiveStatus.STALE -> stringResource(R.string.stop_live_stale, liveErrorText(arrivals.lastError), age)
-            LiveStatus.UNAVAILABLE -> stringResource(R.string.stop_live_unavailable, liveErrorText(arrivals.lastError))
+            LiveStatus.STALE -> stringResource(R.string.stop_live_stale, liveErrorText(arrivals), age)
+            LiveStatus.UNAVAILABLE -> stringResource(R.string.stop_live_unavailable, liveErrorText(arrivals))
         }
         val statusColor = if (arrivals.status == LiveStatus.STALE || arrivals.status == LiveStatus.UNAVAILABLE) colors.onWarningSoft else colors.textSecondary
         Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {

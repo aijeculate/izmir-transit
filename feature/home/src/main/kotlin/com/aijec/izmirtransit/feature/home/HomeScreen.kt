@@ -515,7 +515,7 @@ private fun FavouriteStopPanel(
                     Spacer(Modifier.height(4.dp))
                     LinearProgressIndicator(Modifier.fillMaxWidth(), color = colors.accent, trackColor = colors.accentSoft)
                 }
-                snapshot.status == LiveStatus.UNAVAILABLE -> Text(liveErrorText(snapshot.lastError), style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
+                snapshot.status == LiveStatus.UNAVAILABLE -> Text(liveErrorText(snapshot), style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
                 buses.isEmpty() -> Text(stringResource(R.string.home_arrivals_none), style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
                 else -> buses.take(3).forEach { bus ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -532,7 +532,7 @@ private fun FavouriteStopPanel(
                 }
             }
             if (snapshot.status == LiveStatus.STALE) {
-                Text(liveErrorText(snapshot.lastError), style = MaterialTheme.typography.bodySmall, color = colors.onWarningSoft)
+                Text(liveErrorText(snapshot), style = MaterialTheme.typography.bodySmall, color = colors.onWarningSoft)
             }
         }
     }

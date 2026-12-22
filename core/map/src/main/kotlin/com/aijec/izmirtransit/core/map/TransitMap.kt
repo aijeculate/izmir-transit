@@ -8,6 +8,7 @@ import android.os.SystemClock
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -17,6 +18,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
@@ -67,18 +69,25 @@ import com.google.maps.android.compose.rememberCameraPositionState
 import com.google.maps.android.compose.rememberUpdatedMarkerState
 import kotlinx.coroutines.delay
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.mutableFloatStateOf
+import com.aijec.izmirtransit.core.ui.SettleEasing
 import com.aijec.izmirtransit.core.ui.rememberReducedMotion
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.yield
 import kotlin.math.cos
 import kotlin.math.pow
+import kotlin.math.sin
 import com.google.android.gms.maps.model.LatLng as GLatLng
 
 private val IZMIR_CENTER = GLatLng(38.4237, 27.1428)
 private const val ROUTE_FADE_MILLIS = 200
 private const val CAMERA_MILLIS = 450
+private const val STOP_GLIDE_MILLIS = 220
+private const val STOP_OPEN_MILLIS = 120
 /** Waking a little early lands on the next screen frame instead of the one after it. */
 private const val FRAME_SLACK_MILLIS = 4L
 /** A tap on a bus or an arrow within this of a stop means the stop. */
@@ -312,16 +321,23 @@ fun TransitMap(
                     jointType = JointType.ROUND,
                     zIndex = 4f,
                 )
-            } else {
+            } else if (reducedMotion) {
                 com.google.maps.android.compose.Polyline(
                     points = points,
                     spans = listOf(
-                        StyleSpan(
-                            StrokeStyle.colorBuilder(color.toArgb())
-                                .apply { if (reducedMotion) stamp(TextureStyle.newBuilder(chevron).build()) }
-                                .build(),
-                        ),
+                        StyleSpan(StrokeStyle.colorBuilder(color.toArgb()).stamp(TextureStyle.newBuilder(chevron).build()).build()),
                     ),
+                    width = selectedWidth,
+                    jointType = JointType.ROUND,
+                    startCap = RoundCap(),
+                    endCap = RoundCap(),
+                    zIndex = 4f,
+                )
+            } else {
+                // A plain colour: phones with old Play services ignore spans and draw them black.
+                com.google.maps.android.compose.Polyline(
+                    points = points,
+                    color = color,
                     width = selectedWidth,
                     jointType = JointType.ROUND,
                     startCap = RoundCap(),
@@ -332,39 +348,33 @@ fun TransitMap(
             }
         }
 
-        // --- The selected line's stops: dots when zoomed out, pictogram badges close up.
+        // --- The selected line's stops: dots when zoomed out, pictogram badges closer in. Close
+        // up, badges glide aside to the kerb (right of travel) so a bus at the stop doesn't cover
+        // them; the one that is opened glides back to its place on the road first.
+        val kerbs = remember(routes, detail >= StopDetail.BADGES) {
+            if (detail >= StopDetail.BADGES) routes.associate { it.direction to kerbSides(it) } else emptyMap()
+        }
+        val aside = animateFloatAsState(if (detail == StopDetail.CLOSE) 1f else 0f, stopGlide(reducedMotion), label = "kerb")
         if (detail != StopDetail.NONE) {
-            for (route in routes) {
+            for (route in routes) key("line-stops", route.direction) {
                 val outboundLook = if (ringStart != null) route.direction == ringStart else route.direction == Direction.OUTBOUND
-                val icon = when {
-                    detail == StopDetail.DOTS && outboundLook -> ringOutbound
-                    detail == StopDetail.DOTS -> ringReturn
-                    outboundLook -> badgeOutbound
-                    else -> badgeReturn
-                }
-                // Close up, badges step aside to the kerb (right of travel) so a bus at the stop
-                // doesn't cover them.
-                val sides = remember(route, detail == StopDetail.CLOSE) {
-                    if (detail == StopDetail.CLOSE) kerbSides(route) else emptyMap()
-                }
-                val sideIcons = sides.values.map { it.step }.distinct().sorted().associateWith { step ->
-                    key("side", route.direction, step) {
-                        rememberSideBadge(routeMode, if (outboundLook) TransitColors.Outbound else TransitColors.Return, step)
-                    }
-                }
-                for (stop in route.stops) {
-                    key("line-stop", route.direction, stop.code) {
-                        val side = sides[stop.code]
-                        Marker(
-                            state = rememberUpdatedMarkerState((side?.onRoad ?: stop.location).toGoogle()),
-                            icon = side?.let { sideIcons[it.step] } ?: icon,
-                            anchor = androidx.compose.ui.geometry.Offset(0.5f, 0.5f),
-                            zIndex = 5f,
-                            contentDescription = stop.name,
-                            onClick = { onStopClick(stop); true },
-                        )
-                    }
-                }
+                val color = if (outboundLook) TransitColors.Outbound else TransitColors.Return
+                LineStops(
+                    route = route,
+                    kerbs = kerbs[route.direction].orEmpty(),
+                    aside = aside,
+                    openCode = highlightedStop?.code,
+                    icon = when {
+                        detail == StopDetail.DOTS && outboundLook -> ringOutbound
+                        detail == StopDetail.DOTS -> ringReturn
+                        outboundLook -> badgeOutbound
+                        else -> badgeReturn
+                    },
+                    roomyIcon = rememberRoomyBadge(routeMode, color),
+                    stem = rememberKerbStem(color),
+                    reducedMotion = reducedMotion,
+                    onStopClick = onStopClick,
+                )
             }
         }
 
@@ -376,7 +386,7 @@ fun TransitMap(
                 Marker(
                     state = rememberUpdatedMarkerState(stop.location.toGoogle()),
                     icon = areaBadges.getValue(stop.mode),
-                    anchor = androidx.compose.ui.geometry.Offset(0.5f, 0.5f),
+                    anchor = CENTER,
                     zIndex = 4.5f,
                     contentDescription = stop.name,
                     onClick = { onStopClick(stop); true },
@@ -419,7 +429,7 @@ fun TransitMap(
                             Marker(
                                 state = rememberUpdatedMarkerState(stop.location.toGoogle()),
                                 icon = planBadges.getValue(leg.mode),
-                                anchor = androidx.compose.ui.geometry.Offset(0.5f, 0.5f),
+                                anchor = CENTER,
                                 zIndex = 9f,
                                 contentDescription = stop.name,
                                 onClick = { onStopClick(stop); true },
@@ -431,22 +441,26 @@ fun TransitMap(
             Marker(
                 state = rememberUpdatedMarkerState(journey.origin.toGoogle()),
                 icon = originDot,
-                anchor = androidx.compose.ui.geometry.Offset(0.5f, 0.5f),
+                anchor = CENTER,
                 zIndex = 10f,
+                onClick = { true },
             )
-            Marker(state = rememberUpdatedMarkerState(journey.destination.toGoogle()), zIndex = 10f)
+            Marker(state = rememberUpdatedMarkerState(journey.destination.toGoogle()), zIndex = 10f, onClick = { true })
         }
 
-        pin?.let { Marker(state = rememberUpdatedMarkerState(it.toGoogle()), icon = BitmapDescriptorFactory.defaultMarker(), zIndex = 10f) }
+        pin?.let { Marker(state = rememberUpdatedMarkerState(it.toGoogle()), icon = BitmapDescriptorFactory.defaultMarker(), zIndex = 10f, onClick = { true }) }
 
         highlightedStop?.let { stop ->
-            Marker(
-                state = rememberUpdatedMarkerState(stop.location.toGoogle()),
-                icon = highlightBadges.getValue(stop.mode),
-                anchor = androidx.compose.ui.geometry.Offset(0.5f, 0.5f),
-                zIndex = 11f,
-                contentDescription = stop.name,
-            )
+            key("open-stop", stop.code) {
+                OpenedStop(
+                    stop = stop,
+                    kerb = kerbs.values.firstNotNullOfOrNull { it[stop.code] },
+                    aside = aside,
+                    small = planBadges.getValue(stop.mode),
+                    large = highlightBadges.getValue(stop.mode),
+                    reducedMotion = reducedMotion,
+                )
+            }
         }
     }
 
@@ -511,6 +525,107 @@ fun TransitMap(
     }
 }
 
+/** The glide of a stop's badge between the road and the kerb. */
+private fun stopGlide(reducedMotion: Boolean): AnimationSpec<Float> =
+    if (reducedMotion) snap() else tween(STOP_GLIDE_MILLIS, easing = SettleEasing)
+
+/** The point [fraction] of the way from [from] to [to]; they are metres apart. */
+private fun between(from: LatLng, to: LatLng, fraction: Float) = LatLng(
+    from.latitude + (to.latitude - from.latitude) * fraction,
+    from.longitude + (to.longitude - from.longitude) * fraction,
+)
+
+/**
+ * One direction's stops, in their own composable so the glide doesn't recompose the map.
+ * [aside] runs from 0 (badges on the stop) to 1 (dots on the road, badges at the kerb).
+ */
+@Composable
+@GoogleMapComposable
+private fun LineStops(
+    route: LineRoute,
+    kerbs: Map<String, KerbSide>,
+    aside: State<Float>,
+    openCode: String?,
+    icon: BitmapDescriptor,
+    roomyIcon: BitmapDescriptor,
+    stem: BitmapDescriptor,
+    reducedMotion: Boolean,
+    onStopClick: (Stop) -> Unit,
+) {
+    for (stop in route.stops) {
+        key(stop.code) {
+            val kerb = kerbs[stop.code]
+            val closed by animateFloatAsState(if (stop.code == openCode) 0f else 1f, stopGlide(reducedMotion), label = "stop")
+            val spread = if (kerb == null) 0f else aside.value
+            val reach = spread * closed
+            val at = if (kerb == null) stop.location else between(stop.location, kerb.onRoad, spread)
+            if (kerb != null && reach > 0f) {
+                Marker(
+                    state = rememberUpdatedMarkerState(at.toGoogle()),
+                    icon = stem,
+                    anchor = CENTER,
+                    rotation = kerb.angle,
+                    // The stem appears once the badge has left the road, not through it.
+                    alpha = ((reach - 0.4f) / 0.6f).coerceIn(0f, 1f),
+                    zIndex = 4.8f,
+                    onClick = { onStopClick(stop); true },
+                )
+            }
+            Marker(
+                state = rememberUpdatedMarkerState(at.toGoogle()),
+                icon = if (reach > 0f) roomyIcon else icon,
+                anchor = if (kerb != null && reach > 0f) kerbAnchor(kerb.angle, reach) else CENTER,
+                zIndex = 5f,
+                contentDescription = stop.name,
+                onClick = { onStopClick(stop); true },
+            )
+        }
+    }
+}
+
+private val CENTER = Offset(0.5f, 0.5f)
+
+/** The anchor that draws a [rememberRoomyBadge] [reach] (0 to 1) of the way to the kerb at [angle]. */
+private fun kerbAnchor(angle: Float, reach: Float): Offset {
+    val radians = Math.toRadians(angle.toDouble())
+    val share = reach * (KERB_REACH / (KERB_REACH * 2 + BADGE_SIZE))
+    return Offset(0.5f - share * sin(radians).toFloat(), 0.5f + share * cos(radians).toFloat())
+}
+
+/**
+ * The stop whose card is open: larger, in its mode's colour, above everything. On a line close
+ * up it appears where the badge arrives, just as it gets there.
+ */
+@Composable
+@GoogleMapComposable
+private fun OpenedStop(
+    stop: Stop,
+    kerb: KerbSide?,
+    aside: State<Float>,
+    small: BitmapDescriptor,
+    large: BitmapDescriptor,
+    reducedMotion: Boolean,
+) {
+    val shown = remember { Animatable(if (reducedMotion) 1f else 0f) }
+    LaunchedEffect(Unit) {
+        if (reducedMotion) return@LaunchedEffect
+        if (kerb != null && aside.value > 0f) delay(STOP_GLIDE_MILLIS * 2L / 3)
+        shown.animateTo(1f, tween(STOP_OPEN_MILLIS))
+    }
+    val at = if (kerb == null) stop.location else between(stop.location, kerb.onRoad, aside.value)
+    Marker(
+        state = rememberUpdatedMarkerState(at.toGoogle()),
+        // Two sizes are enough to read as growing.
+        icon = if (shown.value < 0.6f) small else large,
+        anchor = CENTER,
+        alpha = shown.value,
+        zIndex = 11f,
+        contentDescription = stop.name,
+        // Its card is already open; without this Google moves the camera to it.
+        onClick = { true },
+    )
+}
+
 /**
  * Moving vehicles, in their own composable: only these markers should recompose as they move,
  * not every stop on the map.
@@ -546,7 +661,7 @@ private fun Vehicles(motion: BusMotion, icon: BitmapDescriptor, pixelsPerMeter: 
                 // Flat, so the bus turns along the road and stays aligned with the map.
                 flat = true,
                 rotation = heading,
-                anchor = androidx.compose.ui.geometry.Offset(0.5f, 0.5f),
+                anchor = CENTER,
                 zIndex = 8f,
                 onClick = { onTap(it.position); true },
             )
@@ -591,7 +706,7 @@ private fun FlowingChevrons(route: LineRoute, icon: BitmapDescriptor, area: () -
                     icon = icon,
                     flat = true,
                     rotation = path.bearingAt(along),
-                    anchor = androidx.compose.ui.geometry.Offset(0.5f, 0.5f),
+                    anchor = CENTER,
                     zIndex = 4.2f,
                     onClick = { onTap(it.position); true },
                 )
@@ -600,8 +715,8 @@ private fun FlowingChevrons(route: LineRoute, icon: BitmapDescriptor, area: () -
     }
 }
 
-/** Where a close-up stop is drawn: its point on the road, and the side its badge stands on. */
-private data class KerbSide(val onRoad: LatLng, val step: Int)
+/** Where a close-up stop is drawn: its point on the road, and the way to its kerb. */
+private data class KerbSide(val onRoad: LatLng, /** Degrees clockwise from north. */ val angle: Float)
 
 /** Each stop's place on [route] and its kerb: the right-hand side of the direction of travel. */
 private fun kerbSides(route: LineRoute): Map<String, KerbSide> {
@@ -609,7 +724,7 @@ private fun kerbSides(route: LineRoute): Map<String, KerbSide> {
     val path = MeasuredPolyline(route.shape)
     return route.stops.mapNotNull { stop ->
         val spot = path.project(stop.location)?.takeIf { it.distanceFromLineMeters <= MAX_KERB_METERS } ?: return@mapNotNull null
-        stop.code to KerbSide(path.pointAt(spot.distanceAlongMeters), sideStep(path.bearingAt(spot.distanceAlongMeters) + 90.0))
+        stop.code to KerbSide(path.pointAt(spot.distanceAlongMeters), path.bearingAt(spot.distanceAlongMeters) + 90f)
     }.toMap()
 }
 

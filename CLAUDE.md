@@ -254,7 +254,7 @@ Everything under "Live API" was tested against the real servers on 19 Oct 2026 a
 - **Every favourite bus stop is live** (the sixth used to load forever). Up to five refresh every 15 s; each one more adds 3 s, so the total request rate stays the same.
 - **Bus frame rate follows what can be seen** (`BusMotion.frameDelayMillis`): time for the fastest bus to cross half a pixel, 16–250 ms. 60 fps at street level, a few a second over the city. `Vehicles` and `FlowingChevrons` run in `repeatOnLifecycle(STARTED)`, so nothing runs in the background; chevrons off screen aren't drawn.
 - **A tap on a bus or a chevron opens the stop under it** (within 32 dp): Google gives a tap to the topmost marker, so they used to swallow it.
-- **Close up (zoom ≥ 16.2) the selected line's stops stand beside the road** on a short stem, right of travel (`rememberSideBadge`, `kerbSides`), so a bus never covers them.
+- **Close up (zoom ≥ 16.2) the selected line's stops glide to the kerb** (right of travel), leaving a dot and a short stem (`LineStops`, `kerbSides`), so a bus never covers them. A tapped stop glides back to its place on the road and then opens there (`OpenedStop`); closing its card sends it aside again (user, 1.2.10: in 1.2.9 the opened stop appeared at the old place while the badge stayed aside). The glide is the marker's anchor moving inside a padded image (`rememberRoomyBadge`), so the anchor stays within 0–1.
 - **Map screen:** no card on the overview; one row of buttons above the card (search, fullscreen, layers, my location); with a line open, search folds into its button; notices and connections share a row. **Search at the bottom is now the default** (a stored choice is kept). The map's content padding is the same with and without a line (changing it moves the map); a fitted line gets `fitExtraBottom` instead.
 - **Home has one search box** for lines, stops and places: "Directions to “x”" opens the planner with x typed (`plan?name=x` without coordinates).
 - **Motion is short** (`MotionTokens`: 120 ms and 200 ms). Screens have their own quick transitions (Navigation's default is a 700 ms fade); maps only fade. Buttons give when pressed (`rememberPressMotion`), the heart jumps, the segmented control slides. All off with "Remove animations".
@@ -264,7 +264,9 @@ Everything under "Live API" was tested against the real servers on 19 Oct 2026 a
 - The web version has the same frame pacing, remembered arrivals and live favourites.
 - **Old Play services crashed the map** (`NoClassDefFoundError: org.apache.http.ProtocolVersion`): the manifest now names `org.apache.http.legacy` as an optional library.
 - Checked before release on a virtual phone in GitHub Actions (screenshots, live 304 buses, tapping a stop under a bus); vibration and the 60 fps feel need a real phone.
-- **Trial branches:** pushing `try/…` runs the unit tests without releasing.
+- **The selected route is a plain-colour polyline** unless animations are off: maps-compose's `spans` overload passes black as the base colour, which is what old Play services draw.
+- **A failing live server is named, with its HTTP status** (`LiveSnapshot.lastErrorDetail`, `liveErrorText(snapshot)`). On 22 Dec around 12:25 every line showed "server error" on the user's phone; the ferry address on the same server answered while the bus addresses rejected requests, and 1.2.9 hadn't changed the requests.
+- **Trial branches:** pushing `try/…` runs the unit tests and lint (not for `:app`, which needs the transit data) without releasing.
 
 | Module | What it holds |
 | --- | --- |

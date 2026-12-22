@@ -125,4 +125,16 @@ class PacingAndPollingTest {
         now = now.plusSeconds(61)
         assertEquals(null, cache["1"])
     }
+
+    @Test
+    fun `a failing server is named with its status, and recovery clears it`() = runTest {
+        val down = FetchResult.Failure(LiveError.SERVER, retryable = false, detail = "HTTP 403")
+        val results = ArrayDeque(listOf(FetchResult.Success(listOf(1)), down, FetchResult.Success(listOf(2))))
+        val snapshots = pollLive(15.seconds, Clock.systemUTC()) { results.removeFirst() }.take(4).toList()
+
+        assertEquals(listOf(LiveStatus.LOADING, LiveStatus.FRESH, LiveStatus.STALE, LiveStatus.FRESH), snapshots.map { it.status })
+        assertEquals(listOf(1), snapshots[2].data) // the last buses stay on screen
+        assertEquals("HTTP 403", snapshots[2].lastErrorDetail)
+        assertEquals(null, snapshots[3].lastErrorDetail)
+    }
 }

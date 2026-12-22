@@ -907,8 +907,8 @@ private fun LiveStatusLine(live: LiveSnapshot<List<LiveBus>>, towards: String? =
                 pluralStringResource(R.plurals.linemap_live_other_direction, otherDirection, towards, otherDirection, otherTowards) to colors.text
             else -> stringResource(R.string.linemap_live_none) to colors.textSecondary
         }
-        LiveStatus.STALE -> stringResource(R.string.linemap_live_stale, liveErrorText(live.lastError), age) to colors.onWarningSoft
-        LiveStatus.UNAVAILABLE -> stringResource(R.string.linemap_live_unavailable, liveErrorText(live.lastError)) to colors.onWarningSoft
+        LiveStatus.STALE -> stringResource(R.string.linemap_live_stale, liveErrorText(live), age) to colors.onWarningSoft
+        LiveStatus.UNAVAILABLE -> stringResource(R.string.linemap_live_unavailable, liveErrorText(live)) to colors.onWarningSoft
     }
     Column(Modifier.padding(vertical = 10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {

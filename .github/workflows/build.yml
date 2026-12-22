@@ -18,6 +18,13 @@ jobs:
       # Unit tests run on fixtures and need no downloaded data or API keys.
       - name: Unit tests
         run: ./gradlew test
+      # Android's own code checker, on the screens and shared parts (the app module needs the
+      # downloaded transit data, so it is left to the release build).
+      - name: Lint
+        run: >
+          ./gradlew :core:ui:lintDebug :core:map:lintDebug :core:location:lintDebug
+          :feature:home:lintDebug :feature:linemap:lintDebug :feature:stop:lintDebug
+          :feature:timetable:lintDebug :feature:planner:lintDebug :feature:settings:lintDebug
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

@@ -63,4 +63,6 @@ data class LiveSnapshot<out T>(
     val status: LiveStatus,
     val lastUpdated: Instant? = null,
     val lastError: LiveError? = null,
+    /** What the server answered when it failed ("HTTP 503"), to tell its fault from ours. */
+    val lastErrorDetail: String? = null,
 )

@@ -1,6 +1,6 @@
 // Offline support: the app's own files and timetable data are kept, so the site opens and
 // shows lines, stops and timetables without a connection. Live bus data is never cached.
-const VERSION = "v2";
+const VERSION = "v3";
 const SHELL = [
   "./", "index.html", "app.css", "manifest.webmanifest",
   "js/main.js", "js/data.js", "js/geo.js", "js/i18n.js", "js/live.js", "js/map.js", "js/store.js", "js/time.js", "js/ui.js",

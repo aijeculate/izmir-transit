@@ -81,6 +81,7 @@ import kotlin.math.roundToInt
 import com.aijec.izmirtransit.core.model.Announcement
 import com.aijec.izmirtransit.core.model.ConnectionType
 import com.aijec.izmirtransit.core.model.LiveError
+import com.aijec.izmirtransit.core.model.LiveSnapshot
 import kotlinx.coroutines.delay
 import java.time.Duration
 import java.time.Instant
@@ -510,14 +511,19 @@ fun formatAge(since: Instant, now: Instant): String {
     else stringResource(R.string.ui_age_minutes, (seconds / 60).toInt())
 }
 
+/** Why live data is missing. A failing city server is named as such, with its HTTP status. */
 @Composable
-fun liveErrorText(error: LiveError?): String = stringResource(
-    when (error) {
-        LiveError.RATE_LIMITED -> R.string.ui_error_busy
-        LiveError.SERVER, LiveError.MALFORMED -> R.string.ui_error_server
-        LiveError.NETWORK, null -> R.string.ui_error_network
-    },
-)
+fun liveErrorText(snapshot: LiveSnapshot<*>): String {
+    val text = stringResource(
+        when (snapshot.lastError) {
+            LiveError.RATE_LIMITED -> R.string.ui_error_busy
+            LiveError.SERVER, LiveError.MALFORMED -> R.string.ui_error_server
+            LiveError.NETWORK, null -> R.string.ui_error_network
+        },
+    )
+    val status = snapshot.lastErrorDetail?.takeIf { snapshot.lastError == LiveError.SERVER && it.startsWith("HTTP") }
+    return if (status == null) text else "$text, $status"
+}
 
 /** For text styles that need tabular digits. */
 fun TextStyle.tabular(): TextStyle = copy(fontFeatureSettings = TabularNumbers)
