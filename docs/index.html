@@ -97,17 +97,6 @@
   .shots img { width: 100%; display: block; border-radius: 18px; border: 1px solid var(--line); }
   .shots figcaption { margin-top: 10px; font-family: var(--mono); font-size: 13px; color: var(--text-2); }
 
-  /* Google Play testing (hidden until the tester group exists) */
-  .test { display: flex; flex-wrap: wrap; gap: 32px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 28px; }
-  .test > * { flex: 1 1 360px; min-width: 0; }
-  .steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 18px; counter-reset: step; }
-  .steps li { display: flex; gap: 14px; counter-increment: step; }
-  .steps li::before { content: counter(step, decimal-leading-zero); font-family: var(--mono); color: var(--sea); font-weight: 700; width: 28px; flex: none; padding-top: 2px; }
-  .steps strong { display: block; }
-  .steps p { margin: 2px 0 10px; color: var(--text-2); font-size: 15px; }
-  .ask { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; color: var(--text-2); font-size: 15px; }
-  .ask li::before { content: "› "; color: var(--sunset); font-weight: 700; }
-
   table { width: 100%; border-collapse: collapse; font-size: 15px; }
   td { padding: 14px 0; border-top: 1px solid var(--line); vertical-align: top; }
   td:first-child { font-weight: 600; width: 38%; padding-right: 16px; }
@@ -158,18 +147,17 @@
           <span class="en">All of İzmir's public transport in one app. Live ESHOT buses, timetables and trip planning; fast, simple, and it works offline too.</span>
         </p>
         <div class="ctas">
-          <a class="btn primary" href="https://github.com/aijeculate/izmir-transit/releases/latest/download/izmir-transit.apk" download>
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 10 5 5 5-5"/><path d="M5 20h14"/></svg>
-            <span class="tr">Android için indir</span><span class="en">Download for Android</span>
+          <a class="btn primary" href="https://play.google.com/store/apps/details?id=com.aijec.izmirtransit" rel="noopener">
+            <svg width="18" height="20" viewBox="0 0 18 20" fill="currentColor" aria-hidden="true"><path d="M2.2 1.1C1.2.5 0 1.2 0 2.4v15.2c0 1.2 1.2 1.9 2.200 1.300l14.600-7.600c1-.6 1-2 0-2.600z"/></svg>
+            <span class="tr">Google Play'den indir</span><span class="en">Get it on Google Play</span>
           </a>
           <a class="btn ghost" href="app/"><span class="tr">Tarayıcıda aç</span><span class="en">Open in your browser</span></a>
           <a class="btn ghost" href="https://github.com/aijeculate/izmir-transit"><span class="tr">Kaynak kodu</span><span class="en">Source code</span></a>
-          <a class="btn ghost" href="#test"><span class="tr">Google Play testine katıl</span><span class="en">Join the Google Play test</span></a>
         </div>
         <p class="note"><span class="tr">Ücretsiz ve açık kaynak (GPL v3). Hesap, reklam ya da takip yok.</span><span class="en">Free and open source (GPL v3). No accounts, no ads, no tracking.</span></p>
         <p class="note">
-          <span class="tr">Android 8.0 ve üzeri. Dosyayı açınca Android bir kez bilinmeyen kaynaklardan yüklemeye izin ister. “Uygulama yüklenmedi” hatası alırsan önce eski sürümü kaldır. <a href="https://github.com/aijeculate/izmir-transit/releases">Tüm sürümler</a></span>
-          <span class="en">Android 8.0 or newer. When you open the file, Android asks once to allow installs from this source. If it says “App not installed”, uninstall any older copy first. <a href="https://github.com/aijeculate/izmir-transit/releases">All releases</a></span>
+          <span class="tr">Android 8.0 ve üzeri. iPhone'da tarayıcı sürümünü kullanabilirsin. Google Play kullanmıyorsan <a href="https://github.com/aijeculate/izmir-transit/releases/latest/download/izmir-transit.apk" download>APK dosyasını indir</a>; biri yüklüyken diğerine geçmek için önce yüklü olanı kaldır.</span>
+          <span class="en">Android 8.0 or newer. On an iPhone, use the browser version. No Google Play? <a href="https://github.com/aijeculate/izmir-transit/releases/latest/download/izmir-transit.apk" download>Download the APK</a>; to switch from one to the other, uninstall the one you have first.</span>
         </p>
       </div>
 
@@ -240,29 +228,6 @@
       <figure><img src="screenshots/timetable.jpg" alt="" loading="lazy"><figcaption>04 · <span class="tr">Sefer saatleri</span><span class="en">Timetables</span></figcaption></figure>
       <figure><img src="screenshots/network.jpg" alt="" loading="lazy"><figcaption>05 · <span class="tr">Tüm ağ</span><span class="en">The network</span></figcaption></figure>
       <figure><img src="screenshots/metro.jpg" alt="" loading="lazy"><figcaption>06 · <span class="tr">Metro ve raylı</span><span class="en">Metro and rail</span></figcaption></figure>
-    </div>
-  </section>
-
-  <section id="test">
-    <div class="test">
-      <div>
-        <p class="eyebrow">Google Play · <span class="tr">Kapalı test</span><span class="en">Closed test</span></p>
-        <h2><span class="tr">Google Play testine katıl</span><span class="en">Join the Google Play test</span></h2>
-        <p class="sub"><span class="tr">İzmir Transit'in Google Play'de herkese açılabilmesi için 14 gün boyunca test eden kullanıcılara ihtiyacı var. Katılırsan uygulamayı Play Store'dan yükler, güncellemeleri de otomatik alırsın.</span><span class="en">To be released to everyone on Google Play, İzmir Transit needs people to test it for 14 days. Join and you install it from the Play Store, with updates arriving automatically.</span></p>
-        <ol class="steps">
-          <li><div><strong><span class="tr">Teste kaydol</span><span class="en">Sign up</span></strong><p><span class="tr">Kısa formu doldur ve telefonundaki Play Store'da kullandığın Gmail adresini yaz. Seni bir gün içinde test listesine eklerim.</span><span class="en">Fill in the short form with the Gmail address you use for the Play Store on your phone. I'll add you to the tester list within a day.</span></p><a class="btn primary" href="https://docs.google.com/forms/d/e/1FAIpQLSdDoYbCG215Cx1SrwAwDTepzp9af2mmE6_KQQXg1nR9t2QDYw/viewform" rel="noopener"><span class="tr">Teste kaydol</span><span class="en">Sign up for the test</span></a></div></li>
-          <li><div><strong><span class="tr">Test kullanıcısı ol</span><span class="en">Become a tester</span></strong><p><span class="tr">Listeye eklendikten sonra bu sayfayı aç ve “Test kullanıcısı ol”a dokun. Eklenmeden önce açarsan “uygulama mevcut değil” yazar; biraz bekle.</span><span class="en">Once you've been added, open this page and tap “Become a tester”. If you open it too early it says the app isn't available; give it a little time.</span></p><a class="btn ghost" href="https://play.google.com/apps/testing/com.aijec.izmirtransit" rel="noopener"><span class="tr">Test kullanıcısı ol</span><span class="en">Become a tester</span></a></div></li>
-          <li><div><strong><span class="tr">Play Store'dan yükle</span><span class="en">Install from the Play Store</span></strong><p><span class="tr">Aynı sayfadaki “Google Play'den indir” bağlantısıyla yükle. GitHub sürümü yüklüyse önce onu kaldır.</span><span class="en">Install it with the “Download it on Google Play” link on the same page. If you have the GitHub version, uninstall it first.</span></p></div></li>
-        </ol>
-      </div>
-      <div>
-        <h3 style="margin:0 0 12px"><span class="tr">Tek ricam</span><span class="en">All I ask</span></h3>
-        <ul class="ask">
-          <li><span class="tr">14 gün boyunca testten çıkma.</span><span class="en">Stay in the test for 14 days.</span></li>
-          <li><span class="tr">Uygulamayı silme, haftada birkaç kez aç; otobüsünü kontrol etmen yeterli.</span><span class="en">Keep the app and open it a few times a week; checking your bus is enough.</span></li>
-          <li><span class="tr">Hata ya da öneri olursa Play Store'daki uygulama sayfasından özel geri bildirim gönder.</span><span class="en">Found a bug or have an idea? Send private feedback from the app's Play Store page.</span></li>
-        </ul>
-      </div>
     </div>
   </section>
 

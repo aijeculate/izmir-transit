@@ -11,7 +11,7 @@
 
 *İzmir'in tüm toplu taşıması tek uygulamada: canlı ESHOT otobüsleri, metro, tramvay, İZBAN ve vapur; sefer saatleri, aktarmalar ve yol tarifi. İnternet olmadan da çalışır.*
 
-[Website](https://aijeculate.github.io/izmir-transit/) · [Download the APK](https://github.com/aijeculate/izmir-transit/releases/latest/download/izmir-transit.apk) · [Privacy](PRIVACY.md)
+[Google Play](https://play.google.com/store/apps/details?id=com.aijec.izmirtransit) · [Website](https://aijeculate.github.io/izmir-transit/) · [Download the APK](https://github.com/aijeculate/izmir-transit/releases/latest/download/izmir-transit.apk) · [Privacy](PRIVACY.md)
 
 | | | | |
 |---|---|---|---|

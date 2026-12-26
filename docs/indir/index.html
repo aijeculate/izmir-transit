@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>İzmir Transit'i indir</title>
+<meta name="description" content="Otobüsünü haritada canlı izle. Ücretsiz, üyelik yok.">
+<meta name="theme-color" content="#071A2B">
+<meta property="og:title" content="İzmir Transit">
+<meta property="og:description" content="Otobüsünü haritada canlı izle. Ücretsiz, üyelik yok.">
+<meta property="og:image" content="https://aijeculate.github.io/izmir-transit/screenshots/og.jpg">
+<link rel="icon" href="../icons/icon-light-512.png" type="image/png">
+<link rel="canonical" href="https://aijeculate.github.io/izmir-transit/indir/">
+<script>
+  // Android browsers and computers go straight to Google Play. The browsers inside Instagram and
+  // similar apps often don't pass the store link on, so there the page stays and its button opens
+  // the Play Store app. iPhones get the browser version, as the app is for Android only.
+  var STORE = 'https://play.google.com/store/apps/details?id=com.aijec.izmirtransit';
+  var ua = navigator.userAgent;
+  var android = /Android/i.test(ua);
+  var apple = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  var insideApp = /Instagram|FBAN|FBAV|FB_IAB|Barcelona|TikTok|musical_ly|Bytedance|Twitter|Snapchat|; wv\)/i.test(ua);
+  document.documentElement.className = apple ? 'apple' : android ? 'android' : '';
+  if (!apple && !(android && insideApp)) location.replace(STORE);
+</script>
+<style>
+  body { margin: 0; min-height: 100vh; min-height: 100svh; display: grid; place-items: center; background: #071A2B; color: #EEF4F8; font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; line-height: 1.5; }
+  main { box-sizing: border-box; width: 100%; max-width: 420px; padding: 32px 24px; text-align: center; }
+  img { width: 104px; height: 104px; border-radius: 24px; }
+  h1 { margin: 20px 0 6px; font-size: 34px; letter-spacing: -.02em; line-height: 1.1; }
+  p { margin: 0; color: #A3B8CB; }
+  .btn { display: flex; align-items: center; justify-content: center; min-height: 58px; margin-top: 28px; border-radius: 12px; background: #FF8A4C; color: #071A2B; font-size: 18px; font-weight: 700; text-decoration: none; }
+  .btn:focus-visible, .other a:focus-visible { outline: 3px solid #3FD0C9; outline-offset: 3px; }
+  .hint { margin-top: 16px; font-size: 14px; }
+  .other { margin-top: 28px; font-size: 15px; }
+  .other a { color: #FF8A4C; display: inline-block; padding: 8px; }
+  .iphone { display: none; }
+  .apple .iphone { display: block; } .apple .play { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <img src="../icons/icon-light-512.png" alt="">
+  <h1>İzmir Transit</h1>
+  <p>Otobüsünü haritada canlı izle.<br>Ücretsiz, üyelik yok.</p>
+  <div class="play">
+    <a class="btn" id="store" href="https://play.google.com/store/apps/details?id=com.aijec.izmirtransit">Google Play'den indir</a>
+    <p class="hint">Açılmazsa sağ üstteki menüden “Tarayıcıda aç”ı seç ya da Play Store'da “İzmir Transit” ara.</p>
+    <p class="other"><a href="../app/">Yüklemeden tarayıcıda kullan</a></p>
+  </div>
+  <div class="iphone">
+    <a class="btn" href="../app/">Tarayıcıda aç</a>
+    <p class="hint">Uygulama şimdilik sadece Android'de. iPhone'da tarayıcı sürümünü kullanabilirsin.</p>
+  </div>
+</main>
+<script>
+  if (android) document.getElementById('store').href = 'intent://details?id=com.aijec.izmirtransit#Intent;scheme=market;package=com.android.vending;S.browser_fallback_url=' + encodeURIComponent(STORE) + ';end';
+</script>
+</body>
+</html>

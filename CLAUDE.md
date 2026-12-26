@@ -266,7 +266,12 @@ Everything under "Live API" was tested against the real servers on 19 Oct 2026 a
 - Checked before release on a virtual phone in GitHub Actions (screenshots, live 304 buses, tapping a stop under a bus); vibration and the 60 fps feel need a real phone.
 - **The selected route is a plain-colour polyline** unless animations are off: maps-compose's `spans` overload passes black as the base colour, which is what old Play services draw.
 - **A failing live server is named, with its HTTP status** (`LiveSnapshot.lastErrorDetail`, `liveErrorText(snapshot)`). On 22 Dec around 12:25 every line showed "server error" on the user's phone; the ferry address on the same server answered while the bus addresses rejected requests, and 1.2.9 hadn't changed the requests.
-- **Trial branches:** pushing `try/…` runs the unit tests and lint (not for `:app`, which needs the transit data) without releasing.
+- **No extra branches** (user, 22 Dec): work on `main` only, unless he asks for a branch. The release workflow runs the tests before it publishes, so a change that doesn't compile or fails a test never reaches anyone.
+
+**Added 26 Dec 2026 — website after the Google Play launch:**
+
+- The homepage's main button goes to Google Play; the tester section is gone and the APK is a small link under it.
+- **Short store link** for bios and posts: `aijeculate.github.io/izmir-transit/indir` (`docs/indir/index.html`). Android browsers and computers go straight to Google Play. Inside Instagram and similar apps it shows a button that opens the Play Store app (`intent://`), because their built-in browsers don't pass the store link on. iPhones get the browser version.
 
 | Module | What it holds |
 | --- | --- |
