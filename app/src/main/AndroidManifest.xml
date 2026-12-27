@@ -49,6 +49,30 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".widget.LineWidgetConfigActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.IzmirTransit"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <receiver
+            android:name=".widget.LineWidgetReceiver"
+            android:exported="true"
+            android:label="@string/line_widget_title">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/line_widget_info" />
+        </receiver>
+
         <receiver
             android:name=".widget.FavouriteStopWidgetReceiver"
             android:exported="true"

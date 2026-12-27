@@ -49,6 +49,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         openStopRequest = intent?.getStringExtra(EXTRA_OPEN_STOP)
+        openLineRequest = intent?.let(::lineRequest)
         // Read once before the first frame so a chosen theme never flashes the wrong one;
         // a tiny local file.
         val initial = runBlocking { settingsRepository.settings.first() }
@@ -66,7 +67,12 @@ class MainActivity : AppCompatActivity() {
                 if (settings.onboardingDone) {
                     val tripStatus by tripTracking.status.collectAsStateWithLifecycle()
                     Box(Modifier.fillMaxSize()) {
-                        AppNavHost(openStop = openStopRequest, onOpenStopHandled = { openStopRequest = null })
+                        AppNavHost(
+                            openStop = openStopRequest,
+                            onOpenStopHandled = { openStopRequest = null },
+                            openLine = openLineRequest,
+                            onOpenLineHandled = { openLineRequest = null },
+                        )
                         com.aijec.izmirtransit.trip.TripAlertBanner(tripStatus, Modifier.align(androidx.compose.ui.Alignment.TopCenter))
                     }
                     UpdatePrompt(settings.skippedUpdate)
@@ -115,11 +121,20 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         intent.getStringExtra(EXTRA_OPEN_STOP)?.let { openStopRequest = it }
+        lineRequest(intent)?.let { openLineRequest = it }
     }
 
+    private fun lineRequest(intent: Intent): OpenLine? =
+        intent.getStringExtra(EXTRA_OPEN_LINE)?.let { OpenLine(it, intent.getStringExtra(EXTRA_OPEN_LINE_STOP)) }
+
     private var openStopRequest by mutableStateOf<String?>(null)
+    private var openLineRequest by mutableStateOf<OpenLine?>(null)
 
     companion object {
         const val EXTRA_OPEN_STOP = "openStop"
+        const val EXTRA_OPEN_LINE = "openLine"
+
+        /** A stop of the direction to show; the line map then faces that way. */
+        const val EXTRA_OPEN_LINE_STOP = "openLineStop"
     }
 }

@@ -92,6 +92,9 @@ private fun timetableDestination(code: String, stop: String? = null, direction: 
     return "timetable/${Uri.encode(code)}" + if (query.isEmpty()) "" else query.joinToString("&", prefix = "?")
 }
 
+/** A line to open from outside the app, facing the direction that serves [stopCode]. */
+data class OpenLine(val code: String, val stopCode: String?)
+
 /**
  * Two tabs: Home (start) and Map (the all-lines overview, or the line chosen there).
  * Lines opened from Home or a stop, stops and timetables stack on top, so Back retraces.
@@ -99,13 +102,25 @@ private fun timetableDestination(code: String, stop: String? = null, direction: 
  * Map always returns to the Map tab, whatever is stacked on top.
  */
 @Composable
-fun AppNavHost(openStop: String? = null, onOpenStopHandled: () -> Unit = {}) {
+fun AppNavHost(
+    openStop: String? = null,
+    onOpenStopHandled: () -> Unit = {},
+    openLine: OpenLine? = null,
+    onOpenLineHandled: () -> Unit = {},
+) {
     val nav = rememberNavController()
     // Deep link from an arrival alert notification.
     LaunchedEffect(openStop) {
         if (openStop != null) {
             nav.navigate(stopDestination(openStop))
             onOpenStopHandled()
+        }
+    }
+    // A tap on the line widget.
+    LaunchedEffect(openLine) {
+        if (openLine != null) {
+            nav.navigate(lineDestination(openLine.code, fromStop = openLine.stopCode)) { launchSingleTop = true }
+            onOpenLineHandled()
         }
     }
     val entry by nav.currentBackStackEntryAsState()

@@ -19,6 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.withContext
 import java.time.Clock
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -44,21 +45,32 @@ class LiveBusRepository @Inject constructor(
     private val lastBuses = LiveCache<List<LiveBus>>(clock, MAX_POSITIONS_AGE)
 
     fun observeLine(lineCode: String, interval: Duration = DEFAULT_INTERVAL): Flow<LiveSnapshot<List<LiveBus>>> = flow {
-        val routes = lines.measuredRoutes(lineCode)
-        var previousRaw = emptyList<RawBusPosition>()
-        var previousSelected = emptyMap<Int, LatLng>()
-        val directions = DirectionResolver()
+        val poller = linePoller(lineCode)
         emitAll(
-            pollLive(interval, clock, initial = lastBuses[lineCode]) {
-                source.lineBusPositions(lineCode).map { raw ->
-                    val result = ghostFilter.filter(lineCode, raw, routes, previousRaw, previousSelected)
-                    previousRaw = raw
-                    previousSelected = result.buses.associate { it.busId to it.position }
-                    directions.resolve(result.buses, routes)
-                }
-            }.onEach { lastBuses[lineCode] = it },
+            pollLive(interval, clock, initial = lastBuses[lineCode]) { poller.fetch() }
+                .onEach { lastBuses[lineCode] = it },
         )
     }.flowOn(Dispatchers.Default) // Ghost filtering projects every bus onto the route.
+
+    /** For places that fetch on their own schedule (the line widget). Keep one per line. */
+    fun linePoller(lineCode: String) = LinePoller(lineCode)
+
+    /** One line's buses, fetch by fetch, remembering what ghosts and directions looked like last time. */
+    inner class LinePoller internal constructor(private val lineCode: String) {
+        private var previousRaw = emptyList<RawBusPosition>()
+        private var previousSelected = emptyMap<Int, LatLng>()
+        private val directions = DirectionResolver()
+
+        suspend fun fetch(): FetchResult<List<LiveBus>> = withContext(Dispatchers.Default) {
+            val routes = lines.measuredRoutes(lineCode)
+            source.lineBusPositions(lineCode).map { raw ->
+                val result = ghostFilter.filter(lineCode, raw, routes, previousRaw, previousSelected)
+                previousRaw = raw
+                previousSelected = result.buses.associate { it.busId to it.position }
+                directions.resolve(result.buses, routes)
+            }
+        }
+    }
 
     /** Buses approaching a stop, sorted by stops remaining, each with an approximate ETA. */
     fun observeStop(stopCode: String, interval: Duration = DEFAULT_INTERVAL): Flow<LiveSnapshot<List<ApproachingBus>>> = flow {

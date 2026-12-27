@@ -26,7 +26,7 @@
 - **Trip planner**: type an address, a place or a stop and get which stop to walk to, which bus or train to take and where to change. Leave now, leave at or arrive by a time; save home and work for one-tap trips. It runs entirely on the phone (multi-criteria RAPTOR: time, changes and walking).
 - **Trip tracking**: start a planned trip and a notification tells you where to walk, how many stops are left and when to get off.
 - **Interchanges** such as Hilal and Halkapınar (Metro ↔ İZBAN), Konak (Metro, tram, ferry).
-- **Favourites** with live arrivals on the home screen (tap Edit to reorder or remove them, lines and stops in any order), home-screen widgets that each show a stop or station you choose, and an alert when your bus is a few stops away.
+- **Favourites** with live arrivals on the home screen (tap Edit to reorder or remove them, lines and stops in any order), home-screen widgets for a stop or station you choose, or for up to three lines with where their bus is right now (each with its own theme), and an alert when your bus is a few stops away.
 - **Update check**: once a day the app asks GitHub for the latest release and offers it; switch it off or check by hand in Settings.
 - **Works offline**: lines, stops, routes and timetables ship inside the app and refresh weekly on Wi-Fi.
 - **Turkish and English**, light / dark / AMOLED themes, a calm and a liquid-glass style.

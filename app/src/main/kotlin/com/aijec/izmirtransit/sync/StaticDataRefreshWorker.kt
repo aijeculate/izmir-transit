@@ -43,6 +43,7 @@ class StaticDataRefreshWorker(context: Context, params: WorkerParameters) : Coro
             when (val outcome = deps.refresher().refresh()) {
                 is StaticDataRefresher.Outcome.Updated -> {
                     deps.lineRepository().clearCaches()
+                    com.aijec.izmirtransit.widget.LineWidgets.clear()
                     // The trip planner's network is built from the old data; rebuild on next use.
                     deps.networkRepository().clear()
                     Log.i(TAG, "Static data refreshed:\n${outcome.report}")

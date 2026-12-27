@@ -1,10 +1,17 @@
 package com.aijec.izmirtransit.widget
 
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.glance.ColorFilter
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.Image
@@ -19,7 +26,7 @@ import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.appwidget.provideContent
-import androidx.glance.appwidget.updateAll
+import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.background
 import androidx.glance.color.ColorProvider
 import androidx.glance.layout.Alignment
@@ -33,6 +40,8 @@ import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.layout.width
+import androidx.glance.currentState
+import androidx.glance.state.PreferencesGlanceStateDefinition
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
@@ -69,6 +78,8 @@ import java.util.concurrent.TimeUnit
  * "updated" time says how fresh it is.
  */
 class FavouriteStopWidget : GlanceAppWidget() {
+    /** Holds [REFRESHED], so an update reaches a widget Glance still keeps awake from the last one. */
+    override val stateDefinition = PreferencesGlanceStateDefinition
 
     @EntryPoint
     @InstallIn(SingletonComponent::class)
@@ -79,13 +90,28 @@ class FavouriteStopWidget : GlanceAppWidget() {
         fun clock(): Clock
     }
 
-    private sealed interface Content {
+    internal sealed interface Content {
         data object NoFavourite : Content
         data class Arrivals(val stop: Stop, val buses: List<ApproachingBus>?, val updatedAt: String) : Content
         data class Board(val stop: Stop, val departures: List<ScheduledDeparture>, val updatedAt: String) : Content
     }
 
+    /** What to draw, and the theme's colours for a light and a dark phone. */
+    private class Loaded(val content: Content, val look: Look)
+
     override suspend fun provideGlance(context: Context, id: GlanceId) {
+        val first = load(context, id)
+        provideContent {
+            // Glance runs this function once and then only recomposes for up to a minute, so
+            // later updates load again when the stamp changes.
+            val stamp = currentState(REFRESHED) ?: 0L
+            val shown = remember { stamp }
+            val loaded by produceState(first, stamp) { if (stamp != shown) value = load(context, id) }
+            Widget(context, loaded.content, loaded.look)
+        }
+    }
+
+    private suspend fun load(context: Context, id: GlanceId): Loaded {
         val deps = EntryPointAccessors.fromApplication(context, Dependencies::class.java)
         val appWidgetId = runCatching { GlanceAppWidgetManager(context).getAppWidgetId(id) }.getOrNull()
         val favourites = deps.favourites().favourites.first().stopCodes
@@ -102,11 +128,24 @@ class FavouriteStopWidget : GlanceAppWidget() {
                 Content.Board(stop, deps.stops().scheduledDepartures(stop.code, moment.serviceDay, moment.minutesAfterMidnight, BOARD_ROWS), time)
             }
         }
-        provideContent { Widget(context, content) }
+        val theme = appWidgetId?.let { WidgetThemes.get(context, it) } ?: WidgetTheme()
+        return Loaded(content, Look(theme.palette(context, phoneIsDark = false), theme.palette(context, phoneIsDark = true)))
+    }
+
+    /** A theme's colours as Glance wants them: one for day, one for night. */
+    internal class Look(day: WidgetPalette, night: WidgetPalette) {
+        val panel = provider(day.panel, night.panel)
+        val text = provider(day.text, night.text)
+        val secondary = provider(day.secondary, night.secondary)
+        val accent = provider(day.accent, night.accent)
+        val soft = provider(day.soft, night.soft)
+        val onSoft = provider(day.onSoft, night.onSoft)
+
+        private fun provider(day: Int, night: Int) = ColorProvider(day = Color(day), night = Color(night))
     }
 
     @androidx.compose.runtime.Composable
-    private fun Widget(context: Context, content: Content) {
+    internal fun Widget(context: Context, content: Content, look: Look) {
         val openApp = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         when (content) {
             is Content.Arrivals -> openApp.putExtra(MainActivity.EXTRA_OPEN_STOP, content.stop.code)
@@ -117,111 +156,114 @@ class FavouriteStopWidget : GlanceAppWidget() {
             GlanceModifier
                 .fillMaxSize()
                 .cornerRadius(22.dp)
-                .background(Panel)
+                .background(look.panel)
                 .padding(horizontal = 16.dp, vertical = 12.dp)
                 .clickable(actionStartActivity(openApp)),
         ) {
             when (content) {
                 Content.NoFavourite -> {
-                    Text(context.getString(R.string.widget_title), style = TextStyle(color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium))
+                    Text(context.getString(R.string.widget_title), style = TextStyle(color = look.text, fontSize = 15.sp, fontWeight = FontWeight.Medium))
                     Spacer(GlanceModifier.height(6.dp))
-                    Text(context.getString(R.string.widget_no_favourite), style = TextStyle(color = TextSecondary, fontSize = 13.sp))
+                    Text(context.getString(R.string.widget_no_favourite), style = TextStyle(color = look.secondary, fontSize = 13.sp))
                 }
                 is Content.Board -> {
-                    Header(context, content.stop.name)
+                    Header(context, content.stop.name, look)
                     Spacer(GlanceModifier.height(6.dp))
                     if (content.departures.isEmpty()) {
-                        Text(context.getString(R.string.widget_no_departures), style = TextStyle(color = TextSecondary, fontSize = 13.sp))
+                        Text(context.getString(R.string.widget_no_departures), style = TextStyle(color = look.secondary, fontSize = 13.sp))
                     } else {
-                        content.departures.forEach { departure -> DepartureRow(departure) }
+                        content.departures.forEach { departure -> DepartureRow(departure, look) }
                     }
                     Spacer(GlanceModifier.defaultWeight())
-                    Text(context.getString(R.string.widget_updated, content.updatedAt), style = TextStyle(color = TextSecondary, fontSize = 11.sp))
+                    Text(context.getString(R.string.widget_updated, content.updatedAt), style = TextStyle(color = look.secondary, fontSize = 11.sp))
                 }
                 is Content.Arrivals -> {
-                    Header(context, content.stop.name)
+                    Header(context, content.stop.name, look)
                     Spacer(GlanceModifier.height(6.dp))
                     val buses = content.buses
                     when {
-                        buses == null -> Text(context.getString(R.string.widget_unavailable), style = TextStyle(color = TextSecondary, fontSize = 13.sp))
-                        buses.isEmpty() -> Text(context.getString(R.string.widget_none), style = TextStyle(color = TextSecondary, fontSize = 13.sp))
-                        else -> buses.take(3).forEach { bus -> ArrivalRow(context, bus) }
+                        buses == null -> Text(context.getString(R.string.widget_unavailable), style = TextStyle(color = look.secondary, fontSize = 13.sp))
+                        buses.isEmpty() -> Text(context.getString(R.string.widget_none), style = TextStyle(color = look.secondary, fontSize = 13.sp))
+                        else -> buses.take(3).forEach { bus -> ArrivalRow(context, bus, look) }
                     }
                     Spacer(GlanceModifier.defaultWeight())
-                    Text(context.getString(R.string.widget_updated, content.updatedAt), style = TextStyle(color = TextSecondary, fontSize = 11.sp))
+                    Text(context.getString(R.string.widget_updated, content.updatedAt), style = TextStyle(color = look.secondary, fontSize = 11.sp))
                 }
             }
         }
     }
 
     @androidx.compose.runtime.Composable
-    private fun Header(context: Context, name: String) {
+    private fun Header(context: Context, name: String, look: Look) {
         Row(GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 name,
                 maxLines = 1,
-                style = TextStyle(color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium),
+                style = TextStyle(color = look.text, fontSize = 15.sp, fontWeight = FontWeight.Medium),
                 modifier = GlanceModifier.defaultWeight(),
             )
             Image(
                 ImageProvider(R.drawable.ic_widget_refresh),
                 contentDescription = context.getString(R.string.widget_refresh),
+                colorFilter = ColorFilter.tint(look.accent),
                 modifier = GlanceModifier.size(28.dp).padding(4.dp).clickable(actionRunCallback<RefreshAction>()),
             )
         }
     }
 
     @androidx.compose.runtime.Composable
-    private fun DepartureRow(departure: ScheduledDeparture) {
+    private fun DepartureRow(departure: ScheduledDeparture, look: Look) {
         Row(GlanceModifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(GlanceModifier.cornerRadius(10.dp).background(AccentSoft).padding(horizontal = 8.dp, vertical = 2.dp)) {
-                Text(departure.line.displayCode, style = TextStyle(color = OnAccentSoft, fontSize = 12.sp, fontWeight = FontWeight.Medium))
+            Box(GlanceModifier.cornerRadius(10.dp).background(look.soft).padding(horizontal = 8.dp, vertical = 2.dp)) {
+                Text(departure.line.displayCode, style = TextStyle(color = look.onSoft, fontSize = 12.sp, fontWeight = FontWeight.Medium))
             }
             Spacer(GlanceModifier.width(8.dp))
-            Text(departure.headsign, maxLines = 1, style = TextStyle(color = TextSecondary, fontSize = 12.sp), modifier = GlanceModifier.defaultWeight())
+            Text(departure.headsign, maxLines = 1, style = TextStyle(color = look.secondary, fontSize = 12.sp), modifier = GlanceModifier.defaultWeight())
             Text(
                 TimetableRepository.formatClock(departure.minutesAfterMidnight),
-                style = TextStyle(color = Accent, fontSize = 15.sp, fontWeight = FontWeight.Bold),
+                style = TextStyle(color = look.accent, fontSize = 15.sp, fontWeight = FontWeight.Bold),
             )
         }
     }
 
     @androidx.compose.runtime.Composable
-    private fun ArrivalRow(context: Context, bus: ApproachingBus) {
+    private fun ArrivalRow(context: Context, bus: ApproachingBus, look: Look) {
         Row(GlanceModifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(GlanceModifier.cornerRadius(10.dp).background(AccentSoft).padding(horizontal = 8.dp, vertical = 2.dp)) {
-                Text(bus.lineCode, style = TextStyle(color = OnAccentSoft, fontSize = 12.sp, fontWeight = FontWeight.Medium))
+            Box(GlanceModifier.cornerRadius(10.dp).background(look.soft).padding(horizontal = 8.dp, vertical = 2.dp)) {
+                Text(bus.lineCode, style = TextStyle(color = look.onSoft, fontSize = 12.sp, fontWeight = FontWeight.Medium))
             }
             Spacer(GlanceModifier.width(8.dp))
             Text(
                 context.resources.getQuantityString(R.plurals.widget_stops, bus.stopsRemaining, bus.stopsRemaining),
-                style = TextStyle(color = TextSecondary, fontSize = 12.sp),
+                style = TextStyle(color = look.secondary, fontSize = 12.sp),
                 modifier = GlanceModifier.defaultWeight(),
             )
             Text(
                 if (bus.eta.minutes <= 0) context.getString(R.string.widget_now) else context.getString(R.string.widget_minutes, bus.eta.minutes),
-                style = TextStyle(color = Accent, fontSize = 15.sp, fontWeight = FontWeight.Bold),
+                style = TextStyle(color = look.accent, fontSize = 15.sp, fontWeight = FontWeight.Bold),
             )
         }
     }
 
-    private companion object {
-        const val BOARD_ROWS = 3
+    companion object {
+        private const val BOARD_ROWS = 3
+        private val REFRESHED = longPreferencesKey("refreshed")
 
-        // The app's calm palette, light and dark (see core:ui Theme.kt).
-        val Panel = ColorProvider(day = Color(0xFFFFFFFF), night = Color(0xFF192028))
-        val TextPrimary = ColorProvider(day = Color(0xFF1C2430), night = Color(0xFFE8EDF3))
-        val TextSecondary = ColorProvider(day = Color(0xFF6B7685), night = Color(0xFF97A2B0))
-        val Accent = ColorProvider(day = Color(0xFF1F6FD1), night = Color(0xFF7DB0FF))
-        val AccentSoft = ColorProvider(day = Color(0xFFE6F0FB), night = Color(0xFF1C2F47))
-        val OnAccentSoft = ColorProvider(day = Color(0xFF0C447C), night = Color(0xFFCFE2FF))
+        /** Loads and redraws one placed widget. */
+        suspend fun refresh(context: Context, id: GlanceId) {
+            updateAppWidgetState(context, id) { it[REFRESHED] = System.currentTimeMillis() }
+            FavouriteStopWidget().update(context, id)
+        }
+
+        suspend fun refreshAll(context: Context) =
+            GlanceAppWidgetManager(context).getGlanceIds(FavouriteStopWidget::class.java).forEach { refresh(context, it) }
     }
 }
 
 /** The refresh button on the widget. */
 class RefreshAction : ActionCallback {
     override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
-        FavouriteStopWidget().update(context, glanceId)
+        FavouriteStopWidget.refresh(context, glanceId)
     }
 }
 
@@ -236,25 +278,36 @@ class FavouriteStopWidgetReceiver : GlanceAppWidgetReceiver() {
 
     override fun onDeleted(context: Context, appWidgetIds: IntArray) {
         super.onDeleted(context, appWidgetIds)
-        appWidgetIds.forEach { WidgetStops.set(context, it, null) }
+        appWidgetIds.forEach {
+            WidgetStops.set(context, it, null)
+            WidgetThemes.remove(context, it)
+        }
     }
 
     /** Last widget removed: stop it, so the app does no background work for nothing. */
     override fun onDisabled(context: Context) {
         super.onDisabled(context)
-        WorkManager.getInstance(context).cancelUniqueWork(WidgetRefreshWorker.UNIQUE_NAME)
+        WidgetRefreshWorker.cancelIfUnused(context)
     }
 }
 
 /** Refreshes widgets every 15 minutes while at least one is on the home screen. */
 class WidgetRefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
-        FavouriteStopWidget().updateAll(applicationContext)
+        FavouriteStopWidget.refreshAll(applicationContext)
+        // While a tap keeps the line widgets live they are being refreshed anyway.
+        if (!LineWidgetWorker.isLive) LineWidgets.refresh(applicationContext, live = false)
         return Result.success()
     }
 
     companion object {
         const val UNIQUE_NAME = "widget-refresh"
+
+        /** Once the last widget of either kind is gone, so the app does no background work for nothing. */
+        fun cancelIfUnused(context: Context) {
+            val stopWidgets = AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, FavouriteStopWidgetReceiver::class.java))
+            if (stopWidgets.isEmpty() && LineWidgets.ids(context).isEmpty()) WorkManager.getInstance(context).cancelUniqueWork(UNIQUE_NAME)
+        }
 
         fun schedule(context: Context) {
             val request = PeriodicWorkRequestBuilder<WidgetRefreshWorker>(15, TimeUnit.MINUTES).build()

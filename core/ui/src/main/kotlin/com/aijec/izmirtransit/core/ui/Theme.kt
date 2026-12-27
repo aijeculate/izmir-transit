@@ -120,6 +120,11 @@ private fun accentFor(theme: AccentTheme, dark: Boolean): Accent = when (theme) 
 /** The swatch shown for each accent in Settings (its light-theme accent). */
 fun accentSwatch(theme: AccentTheme): Color = accentFor(theme, dark = false).accent
 
+/** An accent's colours for places outside Compose's theme (widgets): the accent, its soft tint and text on that tint. */
+data class AccentColors(val accent: Color, val soft: Color, val onSoft: Color)
+
+fun accentColors(theme: AccentTheme, dark: Boolean): AccentColors = accentFor(theme, dark).let { AccentColors(it.accent, it.soft, it.onSoft) }
+
 object Calm {
     val colors: CalmColors
         @Composable @ReadOnlyComposable get() = LocalCalmColors.current

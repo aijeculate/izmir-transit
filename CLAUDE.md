@@ -273,6 +273,18 @@ Everything under "Live API" was tested against the real servers on 19 Oct 2026 a
 - The homepage's main button goes to Google Play; the tester section is gone and the APK is a small link under it.
 - **Short store link** for bios and posts: `aijeculate.github.io/izmir-transit/indir` (`docs/indir/index.html`). Android browsers and computers go straight to Google Play. Inside Instagram and similar apps it shows a button that opens the Play Store app (`intent://`), because their built-in browsers don't pass the store link on. iPhones get the browser version.
 
+**Added 28 Dec 2026 — line widget and widget themes:**
+
+- **Line widget** (`LineWidget.kt`, `LineWidgetRenderer`, setup in `LineWidgetConfigActivity`): where a bus is between two stops of its line, when it passed the last one and when it should be at the next (both estimates, "~"). One line: big bus, plus the list of coming stops when stretched tall (≥ 300 design units). Two or three lines (max): a row each. Look approved by the user from the "Hat widget'ı fikirleri" design.
+  - Each line has a direction and optionally a stop: with a stop it follows the next bus coming to it, without one the first bus on the line. No bus: the next departure from the timetable. Buses only.
+  - `LineProgressTracker` (core:data, tested) turns positions into last stop, passed time and arrival times at 300 m/min. `LiveBusRepository.linePoller` is `observeLine`'s fetch with its ghost and direction memory, for callers without a flow.
+  - It is one Canvas bitmap in classic RemoteViews (not Glance, which can't place a bus between stops), with tap areas over it. Theme "Telefon" sends a day and a night picture; `layout-night/line_widget_phone` picks one.
+  - Refreshes every 15 min with the stop widget (`WidgetRefreshWorker`). A tap on refresh keeps it live for 9.5 min (`LineWidgetWorker`, every 20 s, ordinary WorkManager work so no notification), ending when the screen goes off.
+  - A row opens `MainActivity.EXTRA_OPEN_LINE` / `EXTRA_OPEN_LINE_STOP`.
+- **Widget themes** (`WidgetTheme`, per app-widget id, both widgets; controls in `WidgetSetup.kt`): phone / light / dark / AMOLED, the five accents or the wallpaper's (Android 12+), background 20–100 %, and bus colour (line widget only). The stop widget's setup has a Save button now.
+- **Glance runs `provideGlance` once per session** (~45 s): `update()` during that time only recomposes. `FavouriteStopWidget.refresh` bumps a stamp in the widget's state and loads again on it; use it instead of `update()`.
+- Drawn and checked with Robolectric in a copy of the project (all sizes and themes, setup screens, RemoteViews inflation); not seen on a real home screen yet.
+
 | Module | What it holds |
 | --- | --- |
 | `:core:model` | Plain JVM. Domain types (`Line`, `Stop`, `LiveBus`, `LiveSnapshot`, …) and geo helpers: `MeasuredPolyline`, `PolylineCodec`, Douglas–Peucker simplification. |
