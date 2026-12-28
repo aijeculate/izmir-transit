@@ -25,7 +25,9 @@ class DirectionResolver(
     private val resolved = mutableMapOf<Int, Direction>()
 
     fun resolve(buses: List<LiveBus>, routes: Map<Direction, MeasuredPolyline>): List<LiveBus> {
-        if (routes.size < 2) return buses // loop lines and lines without shapes
+        // A loop driven one way round: that is the only direction there is, whatever the feed says.
+        routes.keys.singleOrNull()?.let { only -> return buses.map { if (it.direction == only) it else it.copy(direction = only) } }
+        if (routes.isEmpty()) return buses
         return buses.map { bus ->
             val projections = routes.mapValues { (_, route) -> route.project(bus.position) }
             val near = projections.filterValues { it != null && it.distanceFromLineMeters <= nearRouteMeters }.keys

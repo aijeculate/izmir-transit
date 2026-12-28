@@ -98,7 +98,10 @@ class TimetableViewModel @Inject constructor(
     private val routes = flow { emit(if (byStation) lines.routes(lineCode) else emptyList()) }
 
     /** Ring lines are timed from one end only: that direction is the whole timetable. */
-    private val ringStart = flow { emit(lines.line(lineCode)?.let { timetable.ringStart(it) }) }
+    private val ringStart = flow { emit(onlyDirection() ?: lines.line(lineCode)?.let { timetable.ringStart(it) }) }
+
+    /** The direction of a bus line that drives one loop, always the same way round. */
+    private suspend fun onlyDirection(): Direction? = if (byStation) null else lines.routes(lineCode).singleOrNull()?.direction
     private val ringRoundTrip = settings.settings.map { it.ringAsRoundTrip }
 
     /** Minutes a ring line takes to drive its way out, for estimating the way back. */
@@ -129,7 +132,7 @@ class TimetableViewModel @Inject constructor(
     private data class Inputs(val chosen: Selection, val routes: List<com.aijec.izmirtransit.core.model.LineRoute>, val ring: Direction?, val roundTrip: Boolean)
 
     private val departures = combine(selection, routes, ringStart, ringRoundTrip) { chosen, routes, ring, roundTrip -> Inputs(chosen, routes, ring, roundTrip) }.mapLatest { (chosen, routes, ringLine, roundTrip) ->
-        val ring = ringLine?.takeIf { roundTrip }
+        val ring = ringLine?.takeIf { roundTrip || onlyDirection() != null }
         // A loop line runs one way only: a direction it doesn't have falls back to the one it does.
         val selected = when {
             ring != null -> chosen.copy(direction = ring)

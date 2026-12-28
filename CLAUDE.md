@@ -285,6 +285,16 @@ Everything under "Live API" was tested against the real servers on 19 Oct 2026 a
 - **Glance runs `provideGlance` once per session** (~45 s): `update()` during that time only recomposes. `FavouriteStopWidget.refresh` bumps a stamp in the widget's state and loads again on it; use it instead of `update()`.
 - Drawn and checked with Robolectric in a copy of the project (all sizes and themes, setup screens, RemoteViews inflation); not seen on a real home screen yet.
 
+**Added 28 Dec 2026 — audit of every line (user: "look at every line and make sure they are all rendered correctly and the stops are in the right places"):**
+
+- All 448 bus, 7 rail and 14 ferry lines of v1.2.11 were measured and looked at. The bus route shapes were all right; the stops of 127 lines were not, for three reasons:
+  - **The GTFS order is older than the stops file and the shapes** (it is the August build, live or fallback). Lines that changed since had stops they had left (253, 652, 827, 951 up to 1 km off) and lacked new ones (277's Adatepe extension, 14 stops on 793).
+  - **`dropOppositeTwins` lost stops**: both sides of a street could be assigned to one direction, then one was dropped and never given to the other (up to 12 stops on 598 and 754).
+  - **Nine ring lines publish one loop for both directions** (21, 27, 49, 259, 327, 399, 483, 557, 598), so the map drew it twice, solid and dashed. Now only the timed direction is imported (`EshotImporter.repeatedLoops`); `DirectionResolver`, stop arrivals and the timetable use a line's only direction whatever the feed says.
+- **`RouteStops`** (core:data importer, tested) replaces `belongsTo` and `dropOppositeTwins`. It keeps the GTFS order where it fits the route, drops stops the line has left (> 60 m off and not named for the line, or on the other direction's road), and puts missing and out-of-order ones in their place: on the direction whose buses pass that way, from other GTFS routes' travel headings, else from the side of the road (two same-name stops are compared with each other, not with the centre line). 97 % right on lines where the answer is known, against 91 %. 0.9 s for all lines on desktop. The weekly refresh runs it too.
+- After it, no stop is more than 100 m off its route, none is out of order, and no stop named for a line on its route is missing.
+- **Still rough: metro, tram and İZBAN are straight strokes between stations** (the operators' GTFS has no shapes; up to 11 km on İZBAN). Real track geometry needs another source, e.g. OpenStreetMap; the user hasn't been asked to choose yet.
+
 | Module | What it holds |
 | --- | --- |
 | `:core:model` | Plain JVM. Domain types (`Line`, `Stop`, `LiveBus`, `LiveSnapshot`, …) and geo helpers: `MeasuredPolyline`, `PolylineCodec`, Douglas–Peucker simplification. |

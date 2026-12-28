@@ -1,4 +1,4 @@
-• Yeni widget: Hat takibi. Otobüsün hangi iki durak arasında olduğunu, son duraktan ne zaman geçtiğini ve sıradaki durağa yaklaşık ne zaman varacağını ana ekranda gör.
-• Tek hat seç, otobüsü büyük gör; 3 hatta kadar ekle, hepsini alt alta gör. Widget'ı uzatınca duraklar da listelenir.
-• Yenile'ye dokununca yaklaşık 10 dakika canlı kalır.
-• Widget temaları: açık, koyu, AMOLED, renkler ve saydam arka plan. Durak widget'ında da var.
+• Bütün hatları tek tek kontrol ettik, 127 otobüs hattının duraklarını düzelttik: eksik duraklar eklendi, artık geçilmeyen duraklar kaldırıldı.
+• Yolun iki yanındaki aynı adlı duraklar artık doğru yönde.
+• 21, 27 ve 259 gibi ring hatlar haritada üst üste iki kez çizilmiyor.
+• Ana ekrandaki hat takibi widget'ı ve widget temaları da bu sürümde.

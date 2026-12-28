@@ -163,8 +163,11 @@ async function busArrivals(stop) {
     if (db.lines.has(a.line)) detail = await loadLine(a.line).catch(() => null);
     const routes = detail?.routes || {};
     if (!isPlausible(a.position, routes)) continue;
-    const eta = estimateEta(a.position, a.stopsLeft, stop.position, routes[a.direction]);
-    out.push({ ...a, eta, line: db.lines.get(a.line) || { mode: "BUS", code: a.line, display: a.line, name: a.lineName } });
+    // Loops driven one way round have one direction, whatever the feed says.
+    const only = Object.keys(routes);
+    const direction = only.length === 1 ? +only[0] : a.direction;
+    const eta = estimateEta(a.position, a.stopsLeft, stop.position, routes[direction]);
+    out.push({ ...a, direction, eta, line: db.lines.get(a.line) || { mode: "BUS", code: a.line, display: a.line, name: a.lineName } });
   }
   out.sort((x, y) => x.stopsLeft - y.stopsLeft || x.eta.minutes - y.eta.minutes);
   lastArrivals.set(stop.code, { at: Date.now(), arrivals: out });

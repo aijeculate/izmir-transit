@@ -22,7 +22,6 @@ import com.aijec.izmirtransit.core.model.TransitMode
 import com.aijec.izmirtransit.core.model.geo.LatLng
 import com.aijec.izmirtransit.core.model.geo.MeasuredPolyline
 import com.aijec.izmirtransit.core.model.geo.PolylineCodec
-import com.aijec.izmirtransit.core.model.geo.PolylineProjection
 import com.aijec.izmirtransit.core.model.geo.distanceMeters
 import com.aijec.izmirtransit.core.model.geo.simplifyPolyline
 import java.io.File
@@ -84,20 +83,17 @@ object EshotImporter {
     /** Shapes are 4-decimal (~10 m) data; 3 m simplification only removes redundant points. */
     private const val SHAPE_TOLERANCE_METERS = 3.0
 
-    /** A stop this close to a direction's shape is considered on it (shape fallback only). */
-    private const val STOP_ON_SHAPE_METERS = 25.0
-
-    /** Near either end of a route both directions call at a stop (shape fallback only). */
-    private const val TERMINUS_METERS = 100.0
-
     fun build(sources: EshotSources, now: Instant = Instant.now()): ImportResult {
         val issues = ImportIssues()
         val warnings = mutableListOf<String>()
 
         val stops = EshotCsv.parseStops(sources.stops(), issues)
         val lines = EshotCsv.parseLines(sources.lines(), issues)
-        val shapes = EshotCsv.parseShapes(sources.shapes(), issues)
         val departures = EshotCsv.parseTimetable(sources.timetable(), issues)
+        val shapes = EshotCsv.parseShapes(sources.shapes(), issues).let { all ->
+            val timed = departures.groupBy({ it.lineCode }, { it.direction }).mapValues { it.value.toSet() }
+            all - repeatedLoops(all, timed).toSet()
+        }
         val announcements = EshotCsv.parseAnnouncements(sources.announcements(), issues)
         val connections = EshotCsv.parseConnections(sources.connections(), issues)
 
@@ -209,8 +205,8 @@ object EshotImporter {
     /**
      * Ordered stops per line direction. GTFS gives true order but numbers directions 0/1
      * with no documented link to YON 1/2, so each route's GTFS directions are matched to
-     * the CSV shapes by comparing endpoints. Lines missing from GTFS get their order from
-     * projecting their stops onto the shape.
+     * the CSV shapes by comparing endpoints. [RouteStops] then brings the order up to date
+     * with the route, and orders the lines GTFS doesn't have.
      */
     private fun buildLineStops(
         lineCodes: List<String>,
@@ -238,65 +234,42 @@ object EshotImporter {
                 issues.add("info: GTFS direction_id $gtfsDirection matched YON ${direction.datasetCode}", line)
             }
 
+            val routes = Direction.entries.mapNotNull { direction -> shapes[line to direction]?.let { direction to MeasuredPolyline(it) } }.toMap()
+            val known = assignment.mapValues { (_, gtfsDirection) -> gtfsDirections.getValue(gtfsDirection).map(stopsByCode::getValue) }
+            // No route to compare with: the GTFS order as it is.
+            val ordered = known.filterKeys { it !in routes } +
+                RouteStops(routes, stopsByLine[line].orEmpty(), headings).build(known.filterKeys { it in routes })
             for (direction in Direction.entries) {
-                val gtfsDirection = assignment[direction]
-                if (gtfsDirection != null) {
-                    gtfsDirections.getValue(gtfsDirection).forEachIndexed { i, code ->
-                        result += LineStopEntity(MODE, line, direction.datasetCode, i, code, LineStopEntity.SOURCE_GTFS)
-                    }
+                val fromGtfs = known[direction]?.mapTo(HashSet()) { it.code }
+                val stopsHere = ordered[direction] ?: continue
+                stopsHere.forEachIndexed { i, stop ->
+                    val source = if (fromGtfs != null && stop.code in fromGtfs) LineStopEntity.SOURCE_GTFS else LineStopEntity.SOURCE_SHAPE
+                    result += LineStopEntity(MODE, line, direction.datasetCode, i, stop.code, source)
+                }
+                if (fromGtfs == null) {
+                    if (gtfs != null) issues.add("direction ordered from shape (not in GTFS)", "$line/${direction.datasetCode}")
                     continue
                 }
-                val shape = shapes[line to direction] ?: continue
-                val measured = MeasuredPolyline(shape)
-                val other = shapes[line to direction.opposite]?.let(::MeasuredPolyline)
-                stopsByLine[line].orEmpty()
-                    .mapNotNull { stop ->
-                        val here = measured.project(stop.location)
-                            ?.takeIf { it.distanceFromLineMeters <= STOP_ON_SHAPE_METERS }
-                            ?: return@mapNotNull null
-                        val there = other?.project(stop.location)?.takeIf { it.distanceFromLineMeters <= STOP_ON_SHAPE_METERS }
-                        if (other != null && there != null && !belongsTo(stop.location, measured, here, other, there)) return@mapNotNull null
-                        stop to here
-                    }
-                    .sortedBy { it.second.distanceAlongMeters }
-                    .let { dropOppositeTwins(it, measured, headings) }
-                    .forEachIndexed { i, (stop, _) ->
-                        result += LineStopEntity(MODE, line, direction.datasetCode, i, stop.code, LineStopEntity.SOURCE_SHAPE)
-                    }
-                if (gtfs != null) issues.add("direction ordered from shape (not in GTFS)", "$line/${direction.datasetCode}")
+                val codes = stopsHere.mapTo(HashSet()) { it.code }
+                if (codes != fromGtfs) issues.add("info: GTFS stops brought up to date with the route", "$line/${direction.datasetCode} +${(codes - fromGtfs).size} -${(fromGtfs - codes).size}")
             }
         }
         return result
     }
 
     /**
-     * Whether a stop near both directions' shapes belongs to [measured]'s direction. On a
-     * two-way street both shapes run within metres of each other, so distance alone put every
-     * stop in both directions (line 233 showed 65 stops each way instead of 34). Traffic keeps
-     * right, so a stop on the right of its travel direction is that direction's; when the side
-     * doesn't decide, the closer shape wins. Stops near a terminus are kept for both.
-     * Checked against the GTFS order of 420 lines: 91 % of stops right, against 56 % before.
+     * The direction to leave out of each line whose two directions are the same loop: the one
+     * without departures. If both or neither are timed, nothing says which to keep.
      */
-    internal fun belongsTo(
-        stop: LatLng,
-        measured: MeasuredPolyline,
-        here: PolylineProjection,
-        other: MeasuredPolyline,
-        there: PolylineProjection,
-    ): Boolean {
-        val along = here.distanceAlongMeters
-        if (along < TERMINUS_METERS || along > measured.lengthMeters - TERMINUS_METERS) return true
-        val rightHere = sideOf(stop, measured, here) < 0
-        val rightThere = sideOf(stop, other, there) < 0
-        if (rightHere != rightThere) return rightHere
-        return here.distanceFromLineMeters <= there.distanceFromLineMeters
+    internal fun repeatedLoops(
+        shapes: Map<Pair<String, Direction>, List<LatLng>>,
+        timed: Map<String, Set<Direction>>,
+    ): List<Pair<String, Direction>> = timed.mapNotNull { (line, directions) ->
+        val start = directions.singleOrNull() ?: return@mapNotNull null
+        val outbound = shapes[line to Direction.OUTBOUND] ?: return@mapNotNull null
+        val inbound = shapes[line to Direction.RETURN] ?: return@mapNotNull null
+        (line to start.opposite).takeIf { RouteStops.isSameLoop(MeasuredPolyline(outbound), MeasuredPolyline(inbound)) }
     }
-
-    /** Two stops of one name this close together are the two sides of the road. */
-    private const val TWIN_METERS = 70.0
-
-    /** A stop's travel heading within this many degrees of the route's counts as the same way. */
-    private const val SAME_WAY_DEGREES = 60.0
 
     /**
      * The direction buses travel past each stop, from the GTFS routes that call there (the
@@ -308,7 +281,7 @@ object EshotImporter {
         for (ids in sequences) {
             val known = ids.mapNotNull { stopsByCode[it] }
             for (i in 1 until known.size - 1) {
-                val b = bearingDegrees(known[i - 1].location, known[i + 1].location) * PI / 180.0
+                val b = RouteStops.bearingDegrees(known[i - 1].location, known[i + 1].location) * PI / 180.0
                 val acc = sums.getOrPut(known[i].code) { DoubleArray(3) }
                 acc[0] += cos(b); acc[1] += kotlin.math.sin(b); acc[2] += 1.0
             }
@@ -318,77 +291,6 @@ object EshotImporter {
             else code to (Math.toDegrees(kotlin.math.atan2(acc[1], acc[0])) + 360.0) % 360.0
         }.toMap()
     }
-
-    /**
-     * The shape fallback finds stops by distance from the route, and on a two-way street that
-     * catches both sides: "Ahmetli" northbound and "Ahmetli" southbound, 30 m apart with
-     * neighbouring codes, both listed for one direction (146 such pairs). The road's centre
-     * line can't tell the sides apart (half the pairs came out on the same side), so each
-     * stop's travel heading from the GTFS routes decides which one this direction calls at;
-     * without one, the right-hand side does. Pairs near a terminus are left alone.
-     */
-    internal fun dropOppositeTwins(
-        ordered: List<Pair<EshotStop, PolylineProjection>>,
-        measured: MeasuredPolyline,
-        headings: Map<String, Double>,
-    ): List<Pair<EshotStop, PolylineProjection>> {
-        val out = ArrayList<Pair<EshotStop, PolylineProjection>>(ordered.size)
-        for (next in ordered) {
-            val previous = out.lastOrNull()
-            if (previous == null || !areTwins(previous, next, measured)) { out += next; continue }
-            val keepPrevious = score(previous, measured, headings)
-            val keepNext = score(next, measured, headings)
-            when {
-                keepPrevious > keepNext -> Unit
-                keepNext > keepPrevious -> out[out.size - 1] = next
-                else -> out += next // can't tell: keep both, as before
-            }
-        }
-        return out
-    }
-
-    private fun areTwins(
-        a: Pair<EshotStop, PolylineProjection>,
-        b: Pair<EshotStop, PolylineProjection>,
-        measured: MeasuredPolyline,
-    ): Boolean {
-        if (TurkishText.fold(a.first.name) != TurkishText.fold(b.first.name)) return false
-        if (distanceMeters(a.first.location, b.first.location) > TWIN_METERS) return false
-        val ends = listOf(a.second.distanceAlongMeters, b.second.distanceAlongMeters)
-        return ends.all { it >= TERMINUS_METERS && it <= measured.lengthMeters - TERMINUS_METERS }
-    }
-
-    /** 3: buses here travel this direction's way; 0: they travel the other way; without a heading, 2 on the right-hand side and 1 on the left. */
-    private fun score(entry: Pair<EshotStop, PolylineProjection>, measured: MeasuredPolyline, headings: Map<String, Double>): Int {
-        val (stop, at) = entry
-        val heading = headings[stop.code]
-        if (heading != null) {
-            val route = bearingDegrees(measured.pointAt(at.distanceAlongMeters - 10.0), measured.pointAt(at.distanceAlongMeters + 10.0))
-            val diff = kotlin.math.abs(((heading - route + 540.0) % 360.0) - 180.0)
-            return if (diff <= SAME_WAY_DEGREES) 3 else 0
-        }
-        return if (sideOf(stop.location, measured, at) < 0) 2 else 1
-    }
-
-    private fun bearingDegrees(from: LatLng, to: LatLng): Double {
-        val dx = (to.longitude - from.longitude) * cos(from.latitude * PI / 180.0)
-        val dy = to.latitude - from.latitude
-        return (Math.toDegrees(kotlin.math.atan2(dx, dy)) + 360.0) % 360.0
-    }
-
-    /** Positive when [point] is left of the line's travel direction at [at], negative when right. */
-    private fun sideOf(point: LatLng, line: MeasuredPolyline, at: PolylineProjection): Double {
-        val a = line.pointAt(at.distanceAlongMeters - 5.0)
-        val b = line.pointAt(at.distanceAlongMeters + 5.0)
-        val kx = METERS_PER_DEGREE * cos(point.latitude * PI / 180.0)
-        val abx = (b.longitude - a.longitude) * kx
-        val aby = (b.latitude - a.latitude) * METERS_PER_DEGREE
-        val apx = (point.longitude - a.longitude) * kx
-        val apy = (point.latitude - a.latitude) * METERS_PER_DEGREE
-        return abx * apy - aby * apx
-    }
-
-    private const val METERS_PER_DEGREE = 111_320.0
 
     /** Maps dataset Direction → GTFS direction_id by endpoint distance to the CSV shapes. */
     private fun matchDirections(

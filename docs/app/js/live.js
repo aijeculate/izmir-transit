@@ -122,7 +122,10 @@ export class DirectionResolver {
   constructor() { this.lastAlong = new Map(); this.resolved = new Map(); }
 
   resolve(buses, routes) {
-    if (Object.keys(routes).length < 2) return buses;
+    const dirs = Object.keys(routes);
+    if (!dirs.length) return buses;
+    // A loop driven one way round: that is the only direction there is, whatever the feed says.
+    if (dirs.length === 1) return buses.map((bus) => ({ ...bus, direction: +dirs[0] }));
     return buses.map((bus) => {
       const along = {}, near = [];
       for (const [dir, route] of Object.entries(routes)) {

@@ -132,6 +132,40 @@ class MeasuredPolyline(val points: List<LatLng>) {
         return listOf(pointAt(fromMeters)) + inner + pointAt(toMeters)
     }
 
+    /**
+     * Every stretch of the line within [withinMeters] of [point], nearest first and at least
+     * [apartMeters] from each other along the line: a route that goes in and out of a village
+     * passes its stops twice.
+     */
+    fun passes(point: LatLng, withinMeters: Double, apartMeters: Double): List<PolylineProjection> {
+        if (points.size < 2) return listOfNotNull(project(point)?.takeIf { it.distanceFromLineMeters <= withinMeters })
+        val kx = METERS_PER_DEGREE * cos(point.latitude.toRadians())
+        val ky = METERS_PER_DEGREE
+        val near = ArrayList<PolylineProjection>()
+        for (i in 0 until points.size - 1) {
+            val a = points[i]
+            val b = points[i + 1]
+            val abx = (b.longitude - a.longitude) * kx
+            val aby = (b.latitude - a.latitude) * ky
+            val apx = (point.longitude - a.longitude) * kx
+            val apy = (point.latitude - a.latitude) * ky
+            val lengthSquared = abx * abx + aby * aby
+            val t = if (lengthSquared == 0.0) 0.0 else ((apx * abx + apy * aby) / lengthSquared).coerceIn(0.0, 1.0)
+            val dx = apx - t * abx
+            val dy = apy - t * aby
+            val distance = sqrt(dx * dx + dy * dy)
+            if (distance > withinMeters) continue
+            val snapped = LatLng(a.latitude + t * (b.latitude - a.latitude), a.longitude + t * (b.longitude - a.longitude))
+            near += PolylineProjection(cumulative[i] + t * (cumulative[i + 1] - cumulative[i]), distance, snapped)
+        }
+        near.sortBy { it.distanceFromLineMeters }
+        val separate = ArrayList<PolylineProjection>()
+        for (pass in near) {
+            if (separate.all { kotlin.math.abs(it.distanceAlongMeters - pass.distanceAlongMeters) > apartMeters }) separate += pass
+        }
+        return separate
+    }
+
     fun project(point: LatLng): PolylineProjection? {
         if (points.isEmpty()) return null
         if (points.size == 1) {

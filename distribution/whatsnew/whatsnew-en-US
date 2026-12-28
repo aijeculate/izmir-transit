@@ -1,4 +1,4 @@
-• New widget: Line tracker. See on your home screen which two stops the bus is between, when it passed the last one and roughly when it reaches the next.
-• Pick one line for a big bus, or up to 3 lines, one below the other. Stretch it taller to list the stops too.
-• Tap refresh and it stays live for about 10 minutes.
-• Widget themes: light, dark, AMOLED, colours and a see-through background. For the stop widget too.
+• We checked every line and corrected the stops of 127 bus lines: missing stops added, stops no longer served removed.
+• Stops with the same name on two sides of a road are now in the right direction.
+• Ring lines such as 21, 27 and 259 are no longer drawn twice on the map.
+• Also in this version: the line tracker widget and widget themes.

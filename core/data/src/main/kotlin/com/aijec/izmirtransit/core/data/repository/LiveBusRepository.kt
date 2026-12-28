@@ -93,17 +93,19 @@ class LiveBusRepository @Inject constructor(
                     .distinctBy { it.busId to it.lineCode }
                     .filter { ghostFilter.isPlausible(it.position, lines.measuredRoutes(it.lineCode)) }
                     .map { bus ->
-                        val route = lines.measuredRoutes(bus.lineCode)[bus.direction]
+                        val routes = lines.measuredRoutes(bus.lineCode)
+                        // Loops driven one way round have one direction, whatever the feed says.
+                        val direction = routes.keys.singleOrNull() ?: bus.direction
                         ApproachingBus(
                             busId = bus.busId,
                             lineCode = bus.lineCode,
                             lineName = bus.lineName,
-                            direction = bus.direction,
+                            direction = direction,
                             stopsRemaining = bus.stopsRemaining,
                             position = bus.position,
                             wheelchairAccessible = bus.wheelchairAccessible,
                             bikeRack = bus.bikeRack,
-                            eta = etaEstimator.estimate(bus.position, bus.stopsRemaining, stopLocation, route),
+                            eta = etaEstimator.estimate(bus.position, bus.stopsRemaining, stopLocation, routes[direction]),
                         )
                     }
                     .sortedWith(compareBy({ it.stopsRemaining }, { it.eta.minutes }))

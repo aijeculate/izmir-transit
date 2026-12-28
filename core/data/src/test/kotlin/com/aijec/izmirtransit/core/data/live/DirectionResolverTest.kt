@@ -45,9 +45,9 @@ class DirectionResolverTest {
     }
 
     @Test
-    fun `one-direction lines are left alone`() {
+    fun `a loop line has only its one direction`() {
         val resolver = DirectionResolver()
         val result = resolver.resolve(listOf(bus(38.41, 27.12, Direction.RETURN)), mapOf(Direction.OUTBOUND to outbound))
-        assertEquals(Direction.RETURN, result.single().direction)
+        assertEquals(Direction.OUTBOUND, result.single().direction)
     }
 }
